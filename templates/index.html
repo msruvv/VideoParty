@@ -11,26 +11,25 @@
             height: 100%;
             overflow: hidden;
             overscroll-behavior: none;
+            background: #111827;
             -webkit-tap-highlight-color: transparent;
             touch-action: manipulation;
         }
 
-        /* Фиксируем body — iOS больше не сможет «прокрутить» страницу
-           при фокусе на поле ввода (из-за этого видео улетало вверх) */
         body {
             position: fixed;
-            inset: 0;
-            width: 100%;
+            left: 0;
+            right: 0;
+            top: var(--vv-offset-top, 0);
+            height: var(--app-height, 100dvh);
             margin: 0;
             overflow: hidden;
             overscroll-behavior: none;
             background: #111827;
         }
 
-        /* Высота приложения = реальная видимая высота (учитывает клавиатуру).
-           --app-height выставляется из JS через visualViewport */
         .app-root {
-            height: var(--app-height, 100dvh);
+            height: 100%;
             padding-top: env(safe-area-inset-top);
             padding-bottom: env(safe-area-inset-bottom);
             padding-left: env(safe-area-inset-left);
@@ -39,23 +38,75 @@
             overflow: hidden;
         }
 
+        /* ===== СООБЩЕНИЯ + АВАТАР-СМАЙЛИК ===== */
+        .msg-wrapper {
+            margin: 8px 0;
+            max-width: 85%;
+            display: grid;
+            grid-template-columns: 32px minmax(0, 1fr);
+            grid-template-rows: auto auto;
+            column-gap: 8px;
+        }
+        .wrapper-other { align-self: flex-start; }
+        .wrapper-self {
+            align-self: flex-end;
+            grid-template-columns: minmax(0, 1fr) 32px;
+        }
+
+        /* Кружок-аватар со смайликом */
+        .msg-wrapper::before {
+            content: '😊';
+            font-size: 20px;
+            line-height: 1;
+            width: 32px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            background: #4b5563;
+            flex-shrink: 0;
+            grid-row: 1 / 3;
+            align-self: end;
+        }
+        .wrapper-other::before { grid-column: 1; }
+        .wrapper-self::before  { grid-column: 2; }
+
+        .msg-author {
+            grid-column: 2;
+            grid-row: 1;
+            font-size: 12px;
+            color: #9ca3af;
+            margin-bottom: 3px;
+            margin-left: 4px;
+            font-weight: bold;
+        }
+        .wrapper-self .msg-author {
+            grid-column: 1;
+            justify-self: end;
+            margin-left: 0;
+            margin-right: 4px;
+        }
+
         .msg {
+            grid-column: 2;
+            grid-row: 2;
             padding: 8px 12px;
             margin: 4px 0;
             border-radius: 8px;
-            max-width: 85%;
+            max-width: 100%;
             word-wrap: break-word;
             font-size: 14px;
             position: relative;
             display: inline-block;
         }
+        .wrapper-self .msg {
+            grid-column: 1;
+            justify-self: end;
+        }
+
         .msg.self { background: #007bff; color: white; border-bottom-right-radius: 2px; }
         .msg.other { background: #e9ecef; color: black; border-bottom-left-radius: 2px; }
-
-        .msg-wrapper { display: flex; flex-direction: column; margin: 8px 0; max-width: 85%; }
-        .wrapper-self { align-self: flex-end; align-items: flex-end; }
-        .wrapper-other { align-self: flex-start; align-items: flex-start; }
-        .msg-author { font-size: 12px; color: #666; margin-bottom: 3px; margin-left: 4px; font-weight: bold; }
 
         .msg .time { font-size: 10px; color: #888; float: right; margin-top: 8px; margin-left: 12px; line-height: 1; }
         .msg.self .time { color: #d1e7ff; }
@@ -73,9 +124,7 @@
         #mobile-menu { display: none; }
         #mobile-menu.open { display: flex; }
 
-        /* ===== МОБИЛЬНАЯ РАСКЛАДКА =====
-           Видео НИКОГДА не скрывается. При открытой клавиатуре оно
-           плавно уменьшается (flex-shrink + max-height), а не пропадает. */
+        /* ===== МОБИЛЬНАЯ РАСКЛАДКА ===== */
         @media (max-width: 1023px) {
             .main-container { gap: 0; }
 
@@ -94,9 +143,10 @@
                 min-height: 0;
             }
 
-            /* Клавиатура открыта: видео остаётся на экране, просто компактнее */
+            body.keyboard-open #header { display: none; }
+
             body.keyboard-open #video-wrapper {
-                max-height: calc(var(--app-height, 100dvh) * 0.32);
+                max-height: calc(var(--app-height, 100dvh) * 0.38);
             }
 
             body.keyboard-open #status { display: none; }
@@ -108,7 +158,7 @@
     <div class="app-root flex flex-col">
 
         <!-- Шапка -->
-        <div class="w-full max-w-[1400px] flex items-center justify-between px-3 sm:px-6 py-2 sm:py-3 shrink-0">
+        <div id="header" class="w-full max-w-[1400px] flex items-center justify-between px-3 sm:px-6 py-2 sm:py-3 shrink-0">
             <h1 class="text-base sm:text-2xl font-bold break-all">
                 Комната: {{ room_id }}
             </h1>
@@ -184,17 +234,16 @@
         const sendBtn = document.getElementById('sendBtn');
         const messagesEl = document.getElementById('messages');
 
-        // ===== ВЫСОТА ПРИЛОЖЕНИЯ =====
-        // Привязываем высоту к visualViewport: когда открывается клавиатура,
-        // контейнер физически уменьшается (видео сжимается, а не улетает),
-        // а поле ввода остаётся над клавиатурой.
+        // ===== СИНХРОНИЗАЦИЯ С VISUALVIEWPORT =====
         (function () {
             const vv = window.visualViewport;
             const root = document.documentElement;
 
             function syncViewport() {
                 const height = vv ? vv.height : window.innerHeight;
+                const offsetTop = vv ? vv.offsetTop : 0;
                 root.style.setProperty('--app-height', Math.round(height) + 'px');
+                root.style.setProperty('--vv-offset-top', Math.round(offsetTop) + 'px');
 
                 const keyboardOpen = vv ? vv.height < window.innerHeight - 140 : false;
                 document.body.classList.toggle('keyboard-open', keyboardOpen);
@@ -228,19 +277,15 @@
             }
         });
 
-        // ===== ЧАТ: клавиатура не должна закрываться =====
-        // Кнопка отправки не получает фокус — фокус остаётся в поле ввода,
-        // поэтому клавиатура не «прыгает» туда-сюда.
+        // ===== ЧАТ: клавиатура не должна закрываться при отправке =====
         ['pointerdown', 'mousedown'].forEach((type) => {
             sendBtn.addEventListener(type, (e) => e.preventDefault());
         });
 
-        // Страховка: синхронно возвращаем фокус прямо в обработчике клика
         sendBtn.addEventListener('click', () => {
             textInput.focus({ preventScroll: true });
         });
 
-        // При фокусе прокручиваем чат к последнему сообщению
         textInput.addEventListener('focus', () => {
             if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
         });
