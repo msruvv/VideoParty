@@ -11,14 +11,18 @@
             -webkit-tap-highlight-color: transparent;
             touch-action: manipulation;
             height: 100%;
-            overflow: hidden;
+            /* overflow: hidden убираем — иначе поле ввода не поднимется над клавиатурой */
         }
 
         body {
+            /* Используем dvh — учитывает реальную видимую область на мобильных */
+            min-height: 100dvh;
+            height: 100dvh;
             padding-top: env(safe-area-inset-top);
             padding-bottom: env(safe-area-inset-bottom);
             padding-left: env(safe-area-inset-left);
             padding-right: env(safe-area-inset-right);
+            box-sizing: border-box;
         }
 
         /* Сообщения */
@@ -104,77 +108,92 @@
         #mobile-menu.open {
             display: flex;
         }
+
+        /* На мобильных — контейнер занимает всю доступную высоту */
+        @media (max-width: 1023px) {
+            .app-root {
+                height: 100dvh;
+                display: flex;
+                flex-direction: column;
+            }
+            .main-container {
+                flex: 1;
+                min-height: 0;
+            }
+        }
     </style>
 </head>
-<body class="bg-gray-900 text-white flex flex-col items-center h-screen overflow-hidden">
+<body class="bg-gray-900 text-white">
 
-    <!-- Шапка: заголовок + меню -->
-    <div class="w-full max-w-[1400px] flex items-center justify-between px-3 sm:px-6 py-2 sm:py-3 shrink-0">
-        <h1 class="text-base sm:text-2xl font-bold break-all">
-            Комната: {{ room_id }}
-        </h1>
-        <div class="relative">
-            <button id="menuBtn" class="text-white p-2 rounded hover:bg-gray-700 active:bg-gray-600">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-                </svg>
-            </button>
-            <div id="mobile-menu" class="absolute right-0 mt-2 w-64 bg-gray-800 border border-gray-700 rounded-lg shadow-xl flex-col p-2 gap-2 z-50">
-                <button id="shareBtn" class="w-full text-left bg-green-600 hover:bg-green-700 active:bg-green-800 text-white px-4 py-2 rounded font-bold">
-                    Скопировать ссылку
+    <div class="app-root flex flex-col" style="height: 100dvh;">
+
+        <!-- Шапка: заголовок + меню -->
+        <div class="w-full max-w-[1400px] flex items-center justify-between px-3 sm:px-6 py-2 sm:py-3 shrink-0">
+            <h1 class="text-base sm:text-2xl font-bold break-all">
+                Комната: {{ room_id }}
+            </h1>
+            <div class="relative">
+                <button id="menuBtn" class="text-white p-2 rounded hover:bg-gray-700 active:bg-gray-600">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                    </svg>
                 </button>
-                <div class="border-t border-gray-700 pt-2">
-                    <input type="text" id="videoUrlInput" placeholder="Ссылка на YouTube, VK, Rutube"
-                           class="w-full p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 mb-2">
-                    <button id="changeVideoBtn" class="w-full bg-red-600 hover:bg-red-700 active:bg-red-800 text-white px-4 py-2 rounded font-bold">
-                        Сменить видео
+                <div id="mobile-menu" class="absolute right-0 mt-2 w-64 bg-gray-800 border border-gray-700 rounded-lg shadow-xl flex-col p-2 gap-2 z-50">
+                    <button id="shareBtn" class="w-full text-left bg-green-600 hover:bg-green-700 active:bg-green-800 text-white px-4 py-2 rounded font-bold">
+                        Скопировать ссылку
                     </button>
+                    <div class="border-t border-gray-700 pt-2">
+                        <input type="text" id="videoUrlInput" placeholder="Ссылка на YouTube, VK, Rutube"
+                               class="w-full p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 mb-2">
+                        <button id="changeVideoBtn" class="w-full bg-red-600 hover:bg-red-700 active:bg-red-800 text-white px-4 py-2 rounded font-bold">
+                            Сменить видео
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
-    </div>
 
-    <div id="room-data"
-         data-room-id="{{ room_id }}"
-         data-username="{{ username }}"
-         data-user-id="{{ user_id }}"
-         data-initial-video-id="{{ initial_video_id or '' }}"
-         data-platform="{{ platform or 'youtube' }}"
-         class="hidden">
-    </div>
-
-    <!-- Основной контейнер: на ПК — видео растягивается, чат фиксированной ширины справа -->
-    <div class="flex flex-col lg:flex-row gap-0 lg:gap-6 w-full max-w-[1400px] flex-1 min-h-0 px-0 lg:px-6 pb-0 lg:pb-4">
-
-        <!-- ЛЕВАЯ КОЛОНКА: Плеер. На ПК — растягивается на всё доступное место -->
-        <div class="flex flex-col w-full lg:flex-1 min-w-0 shrink-0 lg:shrink">
-
-            <!-- Видео от рамки до рамки на телефоне, на ПК — на всю ширину колонки -->
-            <div id="video-wrapper" class="relative w-full aspect-video bg-black lg:rounded-lg overflow-hidden shrink-0">
-                <div id="player-container" class="w-full h-full"></div>
-            </div>
-
-            <div id="status" class="text-gray-400 mt-1 text-xs text-center lg:text-left shrink-0 px-3 lg:px-0">
-                Подключение к серверу...
-            </div>
+        <div id="room-data"
+             data-room-id="{{ room_id }}"
+             data-username="{{ username }}"
+             data-user-id="{{ user_id }}"
+             data-initial-video-id="{{ initial_video_id or '' }}"
+             data-platform="{{ platform or 'youtube' }}"
+             class="hidden">
         </div>
 
-        <!-- ПРАВАЯ КОЛОНКА: Чат. Фиксированная ширина на ПК -->
-        <div id="chat-container" class="w-full lg:w-80 xl:w-96 border-t lg:border border-gray-700 bg-gray-800 flex flex-col flex-1 min-h-0 lg:h-auto lg:flex-none lg:rounded-lg lg:self-stretch">
+        <!-- Основной контейнер -->
+        <div class="main-container flex flex-col lg:flex-row gap-0 lg:gap-6 w-full max-w-[1400px] flex-1 min-h-0 px-0 lg:px-6 pb-0 lg:pb-4">
 
-            <div class="px-3 py-2 border-b border-gray-700 text-sm font-semibold text-gray-400 flex items-center justify-between shrink-0">
-                <span>Чат</span>
+            <!-- ЛЕВАЯ КОЛОНКА: Плеер -->
+            <div class="flex flex-col w-full lg:flex-1 min-w-0 shrink-0 lg:shrink">
+
+                <div id="video-wrapper" class="relative w-full aspect-video bg-black lg:rounded-lg overflow-hidden shrink-0">
+                    <div id="player-container" class="w-full h-full"></div>
+                </div>
+
+                <div id="status" class="text-gray-400 mt-1 text-xs text-center lg:text-left shrink-0 px-3 lg:px-0">
+                    Подключение к серверу...
+                </div>
             </div>
 
-            <div id="messages" class="flex-1 overflow-y-auto p-2 flex flex-col min-h-0"></div>
+            <!-- ПРАВАЯ КОЛОНКА: Чат -->
+            <div id="chat-container" class="w-full lg:w-80 xl:w-96 border-t lg:border border-gray-700 bg-gray-800 flex flex-col flex-1 min-h-0 lg:h-auto lg:flex-none lg:rounded-lg lg:self-stretch">
 
-            <div class="flex border-t border-gray-700 p-2 gap-2 shrink-0">
-                <input type="text" id="textInput" placeholder="Сообщение..."
-                       class="flex-1 p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 min-w-0">
-                <button id="sendBtn" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 active:bg-blue-800 shrink-0">➤</button>
+                <div class="px-3 py-2 border-b border-gray-700 text-sm font-semibold text-gray-400 flex items-center justify-between shrink-0">
+                    <span>Чат</span>
+                </div>
+
+                <div id="messages" class="flex-1 overflow-y-auto p-2 flex flex-col min-h-0"></div>
+
+                <div class="flex border-t border-gray-700 p-2 gap-2 shrink-0">
+                    <input type="text" id="textInput" placeholder="Сообщение..."
+                           class="flex-1 p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 min-w-0">
+                    <button id="sendBtn" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 active:bg-blue-800 shrink-0">➤</button>
+                </div>
             </div>
+
         </div>
-
     </div>
 
     <script src="https://vk.com/js/api/videoplayer.js"></script>
