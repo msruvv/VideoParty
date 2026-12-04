@@ -1,0 +1,426 @@
+import { VKAdapter } from './player/VKAdapter.js';
+import { YouTubeAdapter } from './player/YouTubeAdapter.js';
+import { RutubeAdapter } from './player/RutubeAdapter.js';
+
+// 1. Данные из HTML
+const roomData = document.getElementById("room-data");
+const roomId = roomData.getAttribute("data-room-id");
+const username = roomData.getAttribute("data-username");
+const userId = roomData.getAttribute("data-user-id");
+const initialVideoId = roomData.getAttribute("data-initial-video-id");
+let platform = roomData.getAttribute("data-platform") || 'youtube';
+
+let player = null;
+let ws = null;
+let isRemoteAction = false;
+let lastTime = 0;
+let seekCheckInterval = null;
+let remoteActionTimeout = null;
+let pendingSyncState = null;
+let isSynced = false; // <--- НОВЫЙ ФЛАГ: получили ли мы актуальное состояние из БД
+let isLocalAdPlaying = false;
+
+const SEEK_CHECK_MS = 500;
+const SEEK_THRESHOLD = 1.5;
+
+// 2. Фабрика плееров
+function createPlayerAdapter(platformName, containerId) {
+    console.log('Создаем адаптер:', platformName);
+    if (platformName === 'vk') return new VKAdapter(containerId);
+    if (platformName === 'rutube') return new RutubeAdapter(containerId);
+    return new YouTubeAdapter(containerId);
+}
+
+// Смена платформы
+function recreatePlayer(newPlatform, videoId, time, playing) {
+    console.log('Смена платформы на:', newPlatform);
+    platform = newPlatform;
+
+    if (player && typeof player.destroy === 'function') player.destroy();
+    document.getElementById('player-container').innerHTML = '';
+    player = createPlayerAdapter(platform, 'player-container');
+
+    bindAdHandlers();
+
+    if (videoId) {
+        player.loadVideoById(videoId, time || 0, playing);
+    }
+
+    player.onReady(() => {
+        console.log('Новый плеер готов');
+        if (time !== undefined && time !== null) player.seekTo(time);
+        if (playing) player.play(); else player.pause();
+        lastTime = time || 0;
+    });
+}
+
+// 3. Инициализация
+function initPlayer() {
+    player = createPlayerAdapter(platform, 'player-container');
+    bindAdHandlers();
+
+    let wsConnected = false;
+
+    // Если мы создатель (передали videoId), грузим видео сразу
+    if (initialVideoId) {
+        console.log("index.js: Вызываем loadVideoById сразу");
+        player.loadVideoById(initialVideoId, 0, false);
+    }
+
+    player.onReady(() => {
+        console.log("index.js: onReady сработал!");
+
+        // Применяем отложенное состояние, если есть
+        if (pendingSyncState) {
+            applySyncState(pendingSyncState);
+            pendingSyncState = null;
+            isSynced = true;
+        }
+
+        if (!wsConnected) {
+            wsConnected = true;
+            connectWebSocket();
+            startSeekDetection();
+        }
+    });
+
+    player.onStateChange((event) => {
+        if (isRemoteAction) return;
+        const time = player.getCurrentTime();
+
+        if (event.data === 1) { // PLAYING
+            if (!isSynced) {
+                console.log("index.js: Локальный Play до синхронизации. Запрашиваем время у сервера...");
+                // Отправляем серверу специальный запрос
+                sendCommand({ action: 'request_sync' });
+            } else {
+                sendCommand({ action: 'play', time });
+                lastTime = time;
+            }
+        } else if (event.data === 2) { // PAUSED
+            sendCommand({ action: 'pause', time });
+            lastTime = time;
+        }
+    });
+}
+
+window.addEventListener('load', initPlayer);
+
+// 4. WebSocket
+function connectWebSocket() {
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${protocol}//${location.host}/ws/${roomId}/${userId}?username=${encodeURIComponent(username)}`;
+    ws = new WebSocket(url);
+
+    ws.onopen = () => {
+        document.getElementById('status').innerText = 'Подключено к комнате';
+    };
+
+    ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+
+        if (msg.action === 'chat') {
+            renderMessage(msg);
+            return;
+        }
+
+        if (msg.action === 'sync_state') {
+            document.getElementById('messages').innerHTML = '';
+            (msg.messages || []).forEach(renderMessage);
+
+            if (msg.platform && msg.platform !== platform) {
+                recreatePlayer(msg.platform, msg.videoId, msg.time, msg.playing);
+                isSynced = true;
+                return;
+            }
+
+            if (!player || !player.isReady) {
+                pendingSyncState = msg;
+                return;
+            }
+
+            // Если мы нажали Play до синхронизации, мы только что запросили состояние
+            if (!isSynced) {
+                applySyncState(msg);
+                isSynced = true;
+                setTimeout(() => player.play(), 300); // Включаем после перемотки
+                return;
+            }
+
+            applySyncState(msg);
+            return;
+        }
+
+        if (msg.action === 'change_video') {
+            isRemoteAction = true;
+            clearTimeout(remoteActionTimeout);
+
+            if (msg.platform && msg.platform !== platform) {
+                recreatePlayer(msg.platform, msg.videoId, 0, false);
+            } else {
+                player.loadVideoById(msg.videoId, 0, false);
+            }
+
+            lastTime = 0;
+            finishRemoteAction(1500);
+            return;
+        }
+
+        isRemoteAction = true;
+        clearTimeout(remoteActionTimeout);
+
+        if (msg.action === 'ad_pause') {
+            console.log('[index] Кто-то начал рекламу — пауза');
+            // Если у меня самого реклама — не трогаем, она важнее
+            if (!isLocalAdPlaying) {
+                player.pause();
+            }
+            isRemoteAction = true;
+            clearTimeout(remoteActionTimeout);
+            finishRemoteAction(1000);
+            return;
+        }
+
+        if (msg.action === 'play') {
+            if (msg.time !== undefined) player.seekTo(msg.time);
+            player.play();
+        } else if (msg.action === 'pause') {
+            if (msg.time !== undefined) player.seekTo(msg.time);
+            player.pause();
+        } else if (msg.action === 'seek') {
+            if (msg.time !== undefined) player.seekTo(msg.time);
+        }
+
+        if (msg.time !== undefined) lastTime = msg.time;
+        finishRemoteAction(1000);
+    };
+
+    ws.onclose = () => {
+        document.getElementById('status').innerText = 'Отключено';
+    };
+}
+
+function finishRemoteAction(delay) {
+    remoteActionTimeout = setTimeout(() => {
+        isRemoteAction = false;
+        if (player && player.getCurrentTime) lastTime = player.getCurrentTime();
+    }, delay);
+}
+
+function applySyncState(msg) {
+    isRemoteAction = true;
+    clearTimeout(remoteActionTimeout);
+
+    if (msg.videoId) {
+        // 1. Загружаем видео, но НЕ запускаем (false)
+        player.loadVideoById(msg.videoId, msg.time || 0, false);
+
+        // 2. Перематываем на нужное время
+        if (msg.time !== undefined && msg.time > 0) {
+            player.seekTo(msg.time);
+        }
+
+        // 3. Если видео должно играть, включаем его С ЗАДЕРЖКОЙ
+        if (msg.playing) {
+            // Ждем 500 мс, чтобы плеер успел перемотаться, и только потом запускаем
+            setTimeout(() => {
+                if (typeof player.mute === 'function') player.mute(); // Без звука для обхода блокировки
+                player.play();
+            }, 500);
+        } else {
+            player.pause();
+        }
+    }
+
+    lastTime = msg.time || 0;
+    finishRemoteAction(2500); // Увеличиваем время блокировки, чтобы не было эха
+}
+
+function sendCommand(cmd) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(cmd));
+    }
+}
+
+function startSeekDetection() {
+    if (seekCheckInterval) clearInterval(seekCheckInterval);
+    lastTime = player.getCurrentTime();
+
+    seekCheckInterval = setInterval(() => {
+        if (!player || !player.getCurrentTime) return;
+        const currentTime = player.getCurrentTime();
+
+        if (isRemoteAction) { lastTime = currentTime; return; }
+
+        if (player.getPlayerState() === 1) {
+            sendCommand({ action: 'time_update', time: currentTime });
+        }
+
+        if (Math.abs(currentTime - lastTime) > SEEK_THRESHOLD) {
+            sendCommand({ action: 'seek', time: currentTime });
+        }
+        lastTime = currentTime;
+    }, SEEK_CHECK_MS);
+}
+
+function renderMessage(msg) {
+    const container = document.getElementById('messages');
+    const isSystem = (msg.user === 'Система');
+    const wrapper = document.createElement('div');
+    wrapper.className = isSystem
+        ? 'msg-wrapper wrapper-system'
+        : 'msg-wrapper ' + (msg.is_self ? 'wrapper-self' : 'wrapper-other');
+
+    if (!isSystem && !msg.is_self && msg.user) {
+        const userSpan = document.createElement('div');
+        userSpan.className = 'msg-author';
+        userSpan.textContent = msg.user;
+        wrapper.appendChild(userSpan);
+    }
+
+    const bubble = document.createElement('div');
+    bubble.className = 'msg ' + (isSystem ? 'system' : (msg.is_self ? 'self' : 'other'));
+
+    if (msg.text) {
+        bubble.appendChild(document.createTextNode(msg.text));
+    }
+
+    if (msg.time && !isSystem) {
+        const timeSpan = document.createElement('span');
+        timeSpan.className = 'time';
+        const date = new Date(msg.time);
+        const hours = date.getHours().toString().padStart(2, '0');
+        const minutes = date.getMinutes().toString().padStart(2, '0');
+        timeSpan.textContent = `${hours}:${minutes}`;
+        bubble.appendChild(timeSpan);
+    }
+
+    wrapper.appendChild(bubble);
+    container.appendChild(wrapper);
+    container.scrollTop = container.scrollHeight;
+}
+
+function sendChat() {
+    const textInput = document.getElementById('textInput');
+    const text = textInput.value.trim();
+    if (!text) return;
+    sendCommand({ action: 'chat', text: text });
+    textInput.value = '';
+}
+
+document.getElementById('sendBtn').onclick = sendChat;
+document.getElementById('textInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') sendChat();
+});
+
+document.getElementById('changeVideoBtn').onclick = () => {
+    const url = document.getElementById('videoUrlInput').value.trim();
+    if (!url) return;
+
+    let videoId = null;
+    let newPlatform = 'youtube';
+
+    const vkMatch = url.match(/video(-?\d+)_(\d+)(?:_([a-f0-9]+))?/);
+    if (vkMatch) {
+        videoId = vkMatch[3] ? `${vkMatch[1]}_${vkMatch[2]}_${vkMatch[3]}` : `${vkMatch[1]}_${vkMatch[2]}`;
+        newPlatform = 'vk';
+    } else {
+        const rtMatch = url.match(/([a-f0-9]{32})/);
+        if (rtMatch) {
+            videoId = rtMatch[1];
+            newPlatform = 'rutube';
+        } else {
+            const ytMatch = url.match(/^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/);
+            if (ytMatch && ytMatch[2].length === 11) {
+                videoId = ytMatch[2];
+                newPlatform = 'youtube';
+            }
+        }
+    }
+
+    if (!videoId) {
+        alert('Неверная ссылка. Поддерживаются YouTube, VK Видео и Rutube.');
+        return;
+    }
+
+    sendCommand({ action: 'change_video', videoId: videoId, platform: newPlatform });
+    document.getElementById('videoUrlInput').value = '';
+};
+
+const unlockOverlay = document.getElementById('unlockOverlay');
+if (unlockOverlay) {
+    unlockOverlay.addEventListener('click', function() {
+        this.style.display = 'none';
+        if (player && typeof player.unmute === 'function') {
+            player.unmute();
+            if (pendingSyncState) {
+                applySyncState(pendingSyncState);
+                pendingSyncState = null;
+            }
+        }
+    });
+}
+
+const shareBtn = document.getElementById('shareBtn');
+if (shareBtn) {
+    shareBtn.addEventListener('click', () => {
+        const url = window.location.href;
+        navigator.clipboard.writeText(url).then(() => {
+            const originalText = shareBtn.innerText;
+            shareBtn.innerText = 'Ссылка скопирована!';
+            setTimeout(() => shareBtn.innerText = originalText, 2000);
+        }).catch(err => {
+            alert('Не удалось скопировать: ' + err);
+        });
+    });
+}
+
+// Функция для явного сообщения серверу о выходе
+function notifyServerAboutLeave() {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ action: 'leave' }));
+        ws.close(); // Принудительно закрываем сокет
+    }
+}
+
+
+function bindAdHandlers() {
+    isLocalAdPlaying = false;
+    if (platform !== 'rutube') return;
+    if (typeof player.onAdStart !== 'function') return;
+
+    player.onAdStart(() => {
+        console.log('[index] Реклама началась — ad_pause всем');
+        isLocalAdPlaying = true;
+        isRemoteAction = true;
+        clearTimeout(remoteActionTimeout);
+        sendCommand({ action: 'ad_pause' });
+    });
+
+    player.onAdEnd(() => {
+        console.log('[index] Реклама закончилась — ad_resume');
+        isLocalAdPlaying = false;
+        lastTime = player.getCurrentTime();
+        finishRemoteAction(500);
+
+        if (pendingSyncState) {
+            applySyncState(pendingSyncState);
+            pendingSyncState = null;
+            isSynced = true;
+        } else {
+            sendCommand({ action: 'ad_resume' });
+            // И сам догоняем:
+            sendCommand({ action: 'request_sync' });
+        }
+    });
+}
+
+// Срабатывает при закрытии вкладки или перезагрузке
+window.addEventListener('beforeunload', notifyServerAboutLeave);
+
+// Срабатывает при нажатии кнопки "Назад" или переходе по ссылке
+window.addEventListener('pagehide', notifyServerAboutLeave);
+
+window.addEventListener('beforeunload', () => {
+    if (seekCheckInterval) clearInterval(seekCheckInterval);
+});

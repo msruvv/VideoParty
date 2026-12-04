@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]
+asyncpg
+jinja2
+python-multipart
+pydantic
+pwdlib
+PyJWT
