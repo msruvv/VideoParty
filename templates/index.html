@@ -1,426 +1,192 @@
-import { VKAdapter } from './player/VKAdapter.js';
-import { YouTubeAdapter } from './player/YouTubeAdapter.js';
-import { RutubeAdapter } from './player/RutubeAdapter.js';
-
-// 1. Данные из HTML
-const roomData = document.getElementById("room-data");
-const roomId = roomData.getAttribute("data-room-id");
-const username = roomData.getAttribute("data-username");
-const userId = roomData.getAttribute("data-user-id");
-const initialVideoId = roomData.getAttribute("data-initial-video-id");
-let platform = roomData.getAttribute("data-platform") || 'youtube';
-
-let player = null;
-let ws = null;
-let isRemoteAction = false;
-let lastTime = 0;
-let seekCheckInterval = null;
-let remoteActionTimeout = null;
-let pendingSyncState = null;
-let isSynced = false; // <--- НОВЫЙ ФЛАГ: получили ли мы актуальное состояние из БД
-let isLocalAdPlaying = false;
-
-const SEEK_CHECK_MS = 500;
-const SEEK_THRESHOLD = 1.5;
-
-// 2. Фабрика плееров
-function createPlayerAdapter(platformName, containerId) {
-    console.log('Создаем адаптер:', platformName);
-    if (platformName === 'vk') return new VKAdapter(containerId);
-    if (platformName === 'rutube') return new RutubeAdapter(containerId);
-    return new YouTubeAdapter(containerId);
-}
-
-// Смена платформы
-function recreatePlayer(newPlatform, videoId, time, playing) {
-    console.log('Смена платформы на:', newPlatform);
-    platform = newPlatform;
-
-    if (player && typeof player.destroy === 'function') player.destroy();
-    document.getElementById('player-container').innerHTML = '';
-    player = createPlayerAdapter(platform, 'player-container');
-
-    bindAdHandlers();
-
-    if (videoId) {
-        player.loadVideoById(videoId, time || 0, playing);
-    }
-
-    player.onReady(() => {
-        console.log('Новый плеер готов');
-        if (time !== undefined && time !== null) player.seekTo(time);
-        if (playing) player.play(); else player.pause();
-        lastTime = time || 0;
-    });
-}
-
-// 3. Инициализация
-function initPlayer() {
-    player = createPlayerAdapter(platform, 'player-container');
-    bindAdHandlers();
-
-    let wsConnected = false;
-
-    // Если мы создатель (передали videoId), грузим видео сразу
-    if (initialVideoId) {
-        console.log("index.js: Вызываем loadVideoById сразу");
-        player.loadVideoById(initialVideoId, 0, false);
-    }
-
-    player.onReady(() => {
-        console.log("index.js: onReady сработал!");
-
-        // Применяем отложенное состояние, если есть
-        if (pendingSyncState) {
-            applySyncState(pendingSyncState);
-            pendingSyncState = null;
-            isSynced = true;
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>VideoParty - Комната {{ room_id }}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        html, body {
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
         }
 
-        if (!wsConnected) {
-            wsConnected = true;
-            connectWebSocket();
-            startSeekDetection();
-        }
-    });
-
-    player.onStateChange((event) => {
-        if (isRemoteAction) return;
-        const time = player.getCurrentTime();
-
-        if (event.data === 1) { // PLAYING
-            if (!isSynced) {
-                console.log("index.js: Локальный Play до синхронизации. Запрашиваем время у сервера...");
-                // Отправляем серверу специальный запрос
-                sendCommand({ action: 'request_sync' });
-            } else {
-                sendCommand({ action: 'play', time });
-                lastTime = time;
-            }
-        } else if (event.data === 2) { // PAUSED
-            sendCommand({ action: 'pause', time });
-            lastTime = time;
-        }
-    });
-}
-
-window.addEventListener('load', initPlayer);
-
-// 4. WebSocket
-function connectWebSocket() {
-    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${protocol}//${location.host}/ws/${roomId}/${userId}?username=${encodeURIComponent(username)}`;
-    ws = new WebSocket(url);
-
-    ws.onopen = () => {
-        document.getElementById('status').innerText = 'Подключено к комнате';
-    };
-
-    ws.onmessage = (event) => {
-        const msg = JSON.parse(event.data);
-
-        if (msg.action === 'chat') {
-            renderMessage(msg);
-            return;
+        body {
+            min-height: 100dvh;
+            height: 100dvh;
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+            padding-left: env(safe-area-inset-left);
+            padding-right: env(safe-area-inset-right);
+            box-sizing: border-box;
+            overflow: hidden;
         }
 
-        if (msg.action === 'sync_state') {
-            document.getElementById('messages').innerHTML = '';
-            (msg.messages || []).forEach(renderMessage);
+        .msg {
+            padding: 8px 12px;
+            margin: 4px 0;
+            border-radius: 8px;
+            max-width: 85%;
+            word-wrap: break-word;
+            font-size: 14px;
+            position: relative;
+            display: inline-block;
+        }
+        .msg.self { background: #007bff; color: white; border-bottom-right-radius: 2px; }
+        .msg.other { background: #e9ecef; color: black; border-bottom-left-radius: 2px; }
 
-            if (msg.platform && msg.platform !== platform) {
-                recreatePlayer(msg.platform, msg.videoId, msg.time, msg.playing);
-                isSynced = true;
-                return;
-            }
+        .msg-wrapper { display: flex; flex-direction: column; margin: 8px 0; max-width: 85%; }
+        .wrapper-self { align-self: flex-end; align-items: flex-end; }
+        .wrapper-other { align-self: flex-start; align-items: flex-start; }
+        .msg-author { font-size: 12px; color: #666; margin-bottom: 3px; margin-left: 4px; font-weight: bold; }
 
-            if (!player || !player.isReady) {
-                pendingSyncState = msg;
-                return;
-            }
+        .msg .time { font-size: 10px; color: #888; float: right; margin-top: 8px; margin-left: 12px; line-height: 1; }
+        .msg.self .time { color: #d1e7ff; }
 
-            // Если мы нажали Play до синхронизации, мы только что запросили состояние
-            if (!isSynced) {
-                applySyncState(msg);
-                isSynced = true;
-                setTimeout(() => player.play(), 300); // Включаем после перемотки
-                return;
-            }
+        .wrapper-system { align-self: center; display: flex; justify-content: center; width: 100%; margin: 8px 0; }
+        .msg.system { background: #e2e8f0; color: #64748b; font-size: 12px; font-style: italic; border-radius: 12px; padding: 4px 12px; white-space: nowrap; display: inline-block; max-width: none; }
+        .msg.system .time { display: none; }
 
-            applySyncState(msg);
-            return;
+        #textInput, #videoUrlInput { font-size: 16px; }
+
+        @media (max-width: 640px) {
+            #sendBtn, #changeVideoBtn, #shareBtn { min-width: 44px; min-height: 44px; }
         }
 
-        if (msg.action === 'change_video') {
-            isRemoteAction = true;
-            clearTimeout(remoteActionTimeout);
+        #mobile-menu { display: none; }
+        #mobile-menu.open { display: flex; }
 
-            if (msg.platform && msg.platform !== platform) {
-                recreatePlayer(msg.platform, msg.videoId, 0, false);
-            } else {
-                player.loadVideoById(msg.videoId, 0, false);
-            }
-
-            lastTime = 0;
-            finishRemoteAction(1500);
-            return;
+        /* ===== КЛАВИАТУРА ОТКРЫТА ===== */
+        @media (max-width: 1023px) {
+            body.keyboard-open #video-wrapper { display: none; }
+            body.keyboard-open #status { display: none; }
+            body.keyboard-open .main-container { gap: 0; }
+            body.keyboard-open #chat-container { border-top: none; }
         }
+    </style>
+</head>
+<body class="bg-gray-900 text-white">
 
-        isRemoteAction = true;
-        clearTimeout(remoteActionTimeout);
+    <div class="app-root flex flex-col" style="height: 100dvh;">
 
-        if (msg.action === 'ad_pause') {
-            console.log('[index] Кто-то начал рекламу — пауза');
-            // Если у меня самого реклама — не трогаем, она важнее
-            if (!isLocalAdPlaying) {
-                player.pause();
-            }
-            isRemoteAction = true;
-            clearTimeout(remoteActionTimeout);
-            finishRemoteAction(1000);
-            return;
-        }
+        <!-- Шапка -->
+        <div class="w-full max-w-[1400px] flex items-center justify-between px-3 sm:px-6 py-2 sm:py-3 shrink-0">
+            <h1 class="text-base sm:text-2xl font-bold break-all">
+                Комната: {{ room_id }}
+            </h1>
+            <div class="relative">
+                <button id="menuBtn" class="text-white p-2 rounded hover:bg-gray-700 active:bg-gray-600">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                    </svg>
+                </button>
+                <div id="mobile-menu" class="absolute right-0 mt-2 w-64 bg-gray-800 border border-gray-700 rounded-lg shadow-xl flex-col p-2 gap-2 z-50">
+                    <button id="shareBtn" class="w-full text-left bg-green-600 hover:bg-green-700 active:bg-green-800 text-white px-4 py-2 rounded font-bold">
+                        Скопировать ссылку
+                    </button>
+                    <div class="border-t border-gray-700 pt-2">
+                        <input type="text" id="videoUrlInput" placeholder="Ссылка на YouTube, VK, Rutube"
+                               class="w-full p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 mb-2">
+                        <button id="changeVideoBtn" class="w-full bg-red-600 hover:bg-red-700 active:bg-red-800 text-white px-4 py-2 rounded font-bold">
+                            Сменить видео
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
 
-        if (msg.action === 'play') {
-            if (msg.time !== undefined) player.seekTo(msg.time);
-            player.play();
-        } else if (msg.action === 'pause') {
-            if (msg.time !== undefined) player.seekTo(msg.time);
-            player.pause();
-        } else if (msg.action === 'seek') {
-            if (msg.time !== undefined) player.seekTo(msg.time);
-        }
+        <div id="room-data"
+             data-room-id="{{ room_id }}"
+             data-username="{{ username }}"
+             data-user-id="{{ user_id }}"
+             data-initial-video-id="{{ initial_video_id or '' }}"
+             data-platform="{{ platform or 'youtube' }}"
+             class="hidden">
+        </div>
 
-        if (msg.time !== undefined) lastTime = msg.time;
-        finishRemoteAction(1000);
-    };
+        <!-- Основной контейнер -->
+        <div class="main-container flex flex-col lg:flex-row gap-0 lg:gap-6 w-full max-w-[1400px] flex-1 min-h-0 px-0 lg:px-6 pb-0 lg:pb-4">
 
-    ws.onclose = () => {
-        document.getElementById('status').innerText = 'Отключено';
-    };
-}
+            <!-- ЛЕВАЯ КОЛОНКА: Плеер -->
+            <div class="flex flex-col w-full lg:flex-1 min-w-0 shrink-0 lg:shrink">
 
-function finishRemoteAction(delay) {
-    remoteActionTimeout = setTimeout(() => {
-        isRemoteAction = false;
-        if (player && player.getCurrentTime) lastTime = player.getCurrentTime();
-    }, delay);
-}
+                <div id="video-wrapper" class="relative w-full aspect-video bg-black lg:rounded-lg overflow-hidden shrink-0">
+                    <div id="player-container" class="w-full h-full"></div>
+                </div>
 
-function applySyncState(msg) {
-    isRemoteAction = true;
-    clearTimeout(remoteActionTimeout);
+                <div id="status" class="text-gray-400 mt-1 text-xs text-center lg:text-left shrink-0 px-3 lg:px-0">
+                    Подключение к серверу...
+                </div>
+            </div>
 
-    if (msg.videoId) {
-        // 1. Загружаем видео, но НЕ запускаем (false)
-        player.loadVideoById(msg.videoId, msg.time || 0, false);
+            <!-- ПРАВАЯ КОЛОНКА: Чат -->
+            <div id="chat-container" class="w-full lg:w-80 xl:w-96 border-t lg:border border-gray-700 bg-gray-800 flex flex-col flex-1 min-h-0 lg:h-auto lg:flex-none lg:rounded-lg lg:self-stretch">
 
-        // 2. Перематываем на нужное время
-        if (msg.time !== undefined && msg.time > 0) {
-            player.seekTo(msg.time);
-        }
+                <div class="px-3 py-2 border-b border-gray-700 text-sm font-semibold text-gray-400 flex items-center justify-between shrink-0">
+                    <span>Чат</span>
+                </div>
 
-        // 3. Если видео должно играть, включаем его С ЗАДЕРЖКОЙ
-        if (msg.playing) {
-            // Ждем 500 мс, чтобы плеер успел перемотаться, и только потом запускаем
-            setTimeout(() => {
-                if (typeof player.mute === 'function') player.mute(); // Без звука для обхода блокировки
-                player.play();
-            }, 500);
-        } else {
-            player.pause();
-        }
-    }
+                <div id="messages" class="flex-1 overflow-y-auto p-2 flex flex-col min-h-0"></div>
 
-    lastTime = msg.time || 0;
-    finishRemoteAction(2500); // Увеличиваем время блокировки, чтобы не было эха
-}
+                <div class="flex border-t border-gray-700 p-2 gap-2 shrink-0">
+                    <input type="text" id="textInput" placeholder="Сообщение..."
+                           class="flex-1 p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 min-w-0">
+                    <button id="sendBtn" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 active:bg-blue-800 shrink-0">➤</button>
+                </div>
+            </div>
 
-function sendCommand(cmd) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify(cmd));
-    }
-}
+        </div>
+    </div>
 
-function startSeekDetection() {
-    if (seekCheckInterval) clearInterval(seekCheckInterval);
-    lastTime = player.getCurrentTime();
+    <script src="https://vk.com/js/api/videoplayer.js"></script>
+    <script src="/static/index.js" type="module"></script>
 
-    seekCheckInterval = setInterval(() => {
-        if (!player || !player.getCurrentTime) return;
-        const currentTime = player.getCurrentTime();
+    <script>
+        // ===== МЕНЮ =====
+        const menuBtn = document.getElementById('menuBtn');
+        const mobileMenu = document.getElementById('mobile-menu');
 
-        if (isRemoteAction) { lastTime = currentTime; return; }
-
-        if (player.getPlayerState() === 1) {
-            sendCommand({ action: 'time_update', time: currentTime });
-        }
-
-        if (Math.abs(currentTime - lastTime) > SEEK_THRESHOLD) {
-            sendCommand({ action: 'seek', time: currentTime });
-        }
-        lastTime = currentTime;
-    }, SEEK_CHECK_MS);
-}
-
-function renderMessage(msg) {
-    const container = document.getElementById('messages');
-    const isSystem = (msg.user === 'Система');
-    const wrapper = document.createElement('div');
-    wrapper.className = isSystem
-        ? 'msg-wrapper wrapper-system'
-        : 'msg-wrapper ' + (msg.is_self ? 'wrapper-self' : 'wrapper-other');
-
-    if (!isSystem && !msg.is_self && msg.user) {
-        const userSpan = document.createElement('div');
-        userSpan.className = 'msg-author';
-        userSpan.textContent = msg.user;
-        wrapper.appendChild(userSpan);
-    }
-
-    const bubble = document.createElement('div');
-    bubble.className = 'msg ' + (isSystem ? 'system' : (msg.is_self ? 'self' : 'other'));
-
-    if (msg.text) {
-        bubble.appendChild(document.createTextNode(msg.text));
-    }
-
-    if (msg.time && !isSystem) {
-        const timeSpan = document.createElement('span');
-        timeSpan.className = 'time';
-        const date = new Date(msg.time);
-        const hours = date.getHours().toString().padStart(2, '0');
-        const minutes = date.getMinutes().toString().padStart(2, '0');
-        timeSpan.textContent = `${hours}:${minutes}`;
-        bubble.appendChild(timeSpan);
-    }
-
-    wrapper.appendChild(bubble);
-    container.appendChild(wrapper);
-    container.scrollTop = container.scrollHeight;
-}
-
-function sendChat() {
-    const textInput = document.getElementById('textInput');
-    const text = textInput.value.trim();
-    if (!text) return;
-    sendCommand({ action: 'chat', text: text });
-    textInput.value = '';
-}
-
-document.getElementById('sendBtn').onclick = sendChat;
-document.getElementById('textInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') sendChat();
-});
-
-document.getElementById('changeVideoBtn').onclick = () => {
-    const url = document.getElementById('videoUrlInput').value.trim();
-    if (!url) return;
-
-    let videoId = null;
-    let newPlatform = 'youtube';
-
-    const vkMatch = url.match(/video(-?\d+)_(\d+)(?:_([a-f0-9]+))?/);
-    if (vkMatch) {
-        videoId = vkMatch[3] ? `${vkMatch[1]}_${vkMatch[2]}_${vkMatch[3]}` : `${vkMatch[1]}_${vkMatch[2]}`;
-        newPlatform = 'vk';
-    } else {
-        const rtMatch = url.match(/([a-f0-9]{32})/);
-        if (rtMatch) {
-            videoId = rtMatch[1];
-            newPlatform = 'rutube';
-        } else {
-            const ytMatch = url.match(/^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/);
-            if (ytMatch && ytMatch[2].length === 11) {
-                videoId = ytMatch[2];
-                newPlatform = 'youtube';
-            }
-        }
-    }
-
-    if (!videoId) {
-        alert('Неверная ссылка. Поддерживаются YouTube, VK Видео и Rutube.');
-        return;
-    }
-
-    sendCommand({ action: 'change_video', videoId: videoId, platform: newPlatform });
-    document.getElementById('videoUrlInput').value = '';
-};
-
-const unlockOverlay = document.getElementById('unlockOverlay');
-if (unlockOverlay) {
-    unlockOverlay.addEventListener('click', function() {
-        this.style.display = 'none';
-        if (player && typeof player.unmute === 'function') {
-            player.unmute();
-            if (pendingSyncState) {
-                applySyncState(pendingSyncState);
-                pendingSyncState = null;
-            }
-        }
-    });
-}
-
-const shareBtn = document.getElementById('shareBtn');
-if (shareBtn) {
-    shareBtn.addEventListener('click', () => {
-        const url = window.location.href;
-        navigator.clipboard.writeText(url).then(() => {
-            const originalText = shareBtn.innerText;
-            shareBtn.innerText = 'Ссылка скопирована!';
-            setTimeout(() => shareBtn.innerText = originalText, 2000);
-        }).catch(err => {
-            alert('Не удалось скопировать: ' + err);
+        menuBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            mobileMenu.classList.toggle('open');
         });
-    });
-}
 
-// Функция для явного сообщения серверу о выходе
-function notifyServerAboutLeave() {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ action: 'leave' }));
-        ws.close(); // Принудительно закрываем сокет
-    }
-}
+        document.addEventListener('click', (e) => {
+            if (!mobileMenu.contains(e.target) && e.target !== menuBtn) {
+                mobileMenu.classList.remove('open');
+            }
+        });
 
+        // ===== КЛАВИАТУРА =====
+        const textInput = document.getElementById('textInput');
+        const sendBtn = document.getElementById('sendBtn');
 
-function bindAdHandlers() {
-    isLocalAdPlaying = false;
-    if (platform !== 'rutube') return;
-    if (typeof player.onAdStart !== 'function') return;
+        textInput.addEventListener('focus', () => {
+            document.body.classList.add('keyboard-open');
+            setTimeout(() => {
+                const messages = document.getElementById('messages');
+                if (messages) messages.scrollTop = messages.scrollHeight;
+            }, 300);
+        });
 
-    player.onAdStart(() => {
-        console.log('[index] Реклама началась — ad_pause всем');
-        isLocalAdPlaying = true;
-        isRemoteAction = true;
-        clearTimeout(remoteActionTimeout);
-        sendCommand({ action: 'ad_pause' });
-    });
+        textInput.addEventListener('blur', () => {
+            setTimeout(() => {
+                if (document.activeElement !== textInput) {
+                    document.body.classList.remove('keyboard-open');
+                }
+            }, 100);
+        });
 
-    player.onAdEnd(() => {
-        console.log('[index] Реклама закончилась — ad_resume');
-        isLocalAdPlaying = false;
-        lastTime = player.getCurrentTime();
-        finishRemoteAction(500);
+        // Возврат фокуса после отправки — клавиатура не закрывается
+        sendBtn.addEventListener('click', () => {
+            setTimeout(() => textInput.focus(), 10);
+        });
 
-        if (pendingSyncState) {
-            applySyncState(pendingSyncState);
-            pendingSyncState = null;
-            isSynced = true;
-        } else {
-            sendCommand({ action: 'ad_resume' });
-            // И сам догоняем:
-            sendCommand({ action: 'request_sync' });
-        }
-    });
-}
-
-// Срабатывает при закрытии вкладки или перезагрузке
-window.addEventListener('beforeunload', notifyServerAboutLeave);
-
-// Срабатывает при нажатии кнопки "Назад" или переходе по ссылке
-window.addEventListener('pagehide', notifyServerAboutLeave);
-
-window.addEventListener('beforeunload', () => {
-    if (seekCheckInterval) clearInterval(seekCheckInterval);
-});
+        textInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                setTimeout(() => textInput.focus(), 10);
+            }
+        });
+    </script>
+</body>
+</html>
