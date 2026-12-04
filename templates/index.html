@@ -58,10 +58,28 @@
 
         /* ===== КЛАВИАТУРА ОТКРЫТА ===== */
         @media (max-width: 1023px) {
-            body.keyboard-open #video-wrapper { display: none; }
-            body.keyboard-open #status { display: none; }
-            body.keyboard-open .main-container { gap: 0; }
-            body.keyboard-open #chat-container { border-top: none; }
+            body.keyboard-open #video-wrapper {
+                display: none !important;
+                height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            body.keyboard-open #status {
+                display: none !important;
+            }
+            body.keyboard-open .main-container {
+                gap: 0 !important;
+                padding: 0 !important;
+            }
+            body.keyboard-open #chat-container {
+                border-top: none !important;
+                flex: 1 1 auto !important;
+                min-height: 0 !important;
+            }
+            /* Скрываем шапку чата при открытой клавиатуре */
+            body.keyboard-open #chat-header {
+                display: none !important;
+            }
         }
     </style>
 </head>
@@ -122,7 +140,8 @@
             <!-- ПРАВАЯ КОЛОНКА: Чат -->
             <div id="chat-container" class="w-full lg:w-80 xl:w-96 border-t lg:border border-gray-700 bg-gray-800 flex flex-col flex-1 min-h-0 lg:h-auto lg:flex-none lg:rounded-lg lg:self-stretch">
 
-                <div class="px-3 py-2 border-b border-gray-700 text-sm font-semibold text-gray-400 flex items-center justify-between shrink-0">
+                <!-- Шапка чата — скрывается при клавиатуре -->
+                <div id="chat-header" class="px-3 py-2 border-b border-gray-700 text-sm font-semibold text-gray-400 flex items-center justify-between shrink-0">
                     <span>Чат</span>
                 </div>
 
@@ -161,6 +180,8 @@
         const textInput = document.getElementById('textInput');
         const sendBtn = document.getElementById('sendBtn');
 
+        let keepKeyboard = false;
+
         textInput.addEventListener('focus', () => {
             document.body.classList.add('keyboard-open');
             setTimeout(() => {
@@ -170,6 +191,10 @@
         });
 
         textInput.addEventListener('blur', () => {
+            if (keepKeyboard) {
+                textInput.focus();
+                return;
+            }
             setTimeout(() => {
                 if (document.activeElement !== textInput) {
                     document.body.classList.remove('keyboard-open');
@@ -177,14 +202,20 @@
             }, 100);
         });
 
-        // Возврат фокуса после отправки — клавиатура не закрывается
+        sendBtn.addEventListener('mousedown', (e) => e.preventDefault());
+        sendBtn.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+
         sendBtn.addEventListener('click', () => {
-            setTimeout(() => textInput.focus(), 10);
+            keepKeyboard = true;
+            textInput.focus();
+            keepKeyboard = false;
         });
 
         textInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
-                setTimeout(() => textInput.focus(), 10);
+                keepKeyboard = true;
+                textInput.focus();
+                keepKeyboard = false;
             }
         });
     </script>
