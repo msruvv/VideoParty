@@ -111,9 +111,59 @@
         .msg .time { font-size: 10px; color: #888; float: right; margin-top: 8px; margin-left: 12px; line-height: 1; }
         .msg.self .time { color: #d1e7ff; }
 
-        .wrapper-system { align-self: center; display: flex; justify-content: center; width: 100%; margin: 8px 0; }
-        .msg.system { background: #e2e8f0; color: #64748b; font-size: 12px; font-style: italic; border-radius: 12px; padding: 4px 12px; white-space: nowrap; display: inline-block; max-width: none; }
+        /* ===== СИСТЕМНЫЕ СООБЩЕНИЯ (без аватара) ===== */
+        .wrapper-system {
+            align-self: center;
+            display: flex;
+            justify-content: center;
+            width: 100%;
+            margin: 8px 0;
+        }
+        .msg.system {
+            background: #e2e8f0;
+            color: #64748b;
+            font-size: 12px;
+            font-style: italic;
+            border-radius: 12px;
+            padding: 4px 12px;
+            white-space: nowrap;
+            display: inline-block;
+            max-width: none;
+            margin: 0;
+        }
         .msg.system .time { display: none; }
+
+        /* Если системное сообщение всё-таки завёрнуто в .msg-wrapper
+           (или у самого .msg-wrapper есть класс system / wrapper-system) —
+           прячем аватар, имя автора и переключаем раскладку обратно на flex */
+        .msg-wrapper:has(> .msg.system),
+        .msg-wrapper.system,
+        .msg-wrapper.wrapper-system {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            max-width: 100%;
+            align-self: center;
+            grid-template-columns: none;
+            grid-template-rows: none;
+            column-gap: 0;
+        }
+        .msg-wrapper:has(> .msg.system)::before,
+        .msg-wrapper.system::before,
+        .msg-wrapper.wrapper-system::before { display: none; }
+
+        .msg-wrapper:has(> .msg.system) .msg-author,
+        .msg-wrapper.system .msg-author,
+        .msg-wrapper.wrapper-system .msg-author { display: none; }
+
+        .msg-wrapper:has(> .msg.system) .msg,
+        .msg-wrapper.system .msg,
+        .msg-wrapper.wrapper-system .msg {
+            grid-column: auto;
+            grid-row: auto;
+            justify-self: auto;
+        }
 
         #textInput, #videoUrlInput { font-size: 16px; }
 
@@ -218,6 +268,7 @@
 
                 <div class="flex border-t border-gray-700 p-2 gap-2 shrink-0">
                     <input type="text" id="textInput" placeholder="Сообщение..."
+                           autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false"
                            class="flex-1 p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 min-w-0">
                     <button id="sendBtn" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 active:bg-blue-800 shrink-0">➤</button>
                 </div>
