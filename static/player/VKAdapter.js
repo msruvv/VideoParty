@@ -21,7 +21,7 @@ export class VKAdapter extends BasePlayerAdapter {
         const hash = parts[2] ? `&hash=${parts[2]}` : '';
 
         this.container.innerHTML = `
-            <iframe src="https://vk.ru/video_ext.php?oid=${oid}&id=${id}${hash}&hd=4"
+            <iframe src="https://vk.ru/video_ext.php?oid=${oid}&id=${id}${hash}&hd=4&js_api=1"
                     referrerpolicy="no-referrer"
                     width="100%" height="100%"
                     allow="autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock;"
@@ -34,6 +34,6 @@ export class VKAdapter extends BasePlayerAdapter {
     pause() { console.log("VK: pause (нет API)"); }
     seekTo(s) { console.log("VK: seekTo (нет API)"); }
     getCurrentTime() { return 0; }
-    getPlayerState() { return -1; } // -1 означает, что управлять нельзя
+    getPlayerState() { return -1; }
     unmute() {}
 }
