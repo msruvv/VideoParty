@@ -248,16 +248,18 @@ async def websocket_endpoint(
                 continue
 
             if action == "ad_resume":
-                # Реклама закончилась — команда «всем играть» с актуальным временем
                 async with async_session_maker() as db:
                     room = await db.get(models.Room, room_id)
                     if room:
+                        # Если клиент прислал актуальное время — сохраняем его
+                        if data.get("time") is not None:
+                            room.current_time = data["time"]
                         room.is_playing = True
                         await db.commit()
                         time = room.current_time
                     else:
-                        time = 0
-                # Рассылаем play всем, кроме отправителя (он сам применит локально)
+                        time = data.get("time", 0)
+                # Рассылаем play всем, кроме отправителя
                 await manager.broadcast(room_id, {
                     "action": "play",
                     "time": time
