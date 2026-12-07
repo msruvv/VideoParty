@@ -12,10 +12,6 @@ export class VKAdapter extends BasePlayerAdapter {
         this._adPlaying = false;
         this._adStartCallback = null;
         this._adEndCallback = null;
-
-        setTimeout(() => {
-            if (this.onReadyCallback) this.onReadyCallback();
-        }, 0);
     }
 
     loadVideoById(videoId, startSeconds = 0, shouldPlay = false) {
@@ -49,6 +45,7 @@ export class VKAdapter extends BasePlayerAdapter {
             if (startSeconds > 0) this.player.seek(Math.floor(startSeconds));
             if (this._pendingPlay) this.player.play(); else this.player.pause();
             this._pendingPlay = null;
+            if (this.onReadyCallback) this.onReadyCallback();
         });
 
         // ===== PLAY / PAUSE =====
@@ -82,7 +79,7 @@ export class VKAdapter extends BasePlayerAdapter {
             if (this._adPlaying) return;
             if (s && typeof s.time === 'number') this._currentTime = s.time;
         });
-    }   // 👈 ВОТ ЭТА СКОБКА ЗАКРЫВАЕТ loadVideoById
+    }
 
     destroy() {
         if (this.player) { try { this.player.destroy(); } catch (e) {} this.player = null; }
