@@ -12,9 +12,6 @@ export class VKAdapter extends BasePlayerAdapter {
         this._adPlaying = false;
         this._adStartCallback = null;
         this._adEndCallback = null;
-
-        // ❌ Убрали setTimeout(() => this.onReadyCallback(), 0);
-        // onReady теперь вызывается в 'inited', когда плеер реально готов
     }
 
     loadVideoById(videoId, startSeconds = 0, shouldPlay = false) {
