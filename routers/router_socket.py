@@ -45,7 +45,6 @@ export class VKAdapter extends BasePlayerAdapter {
             if (startSeconds > 0) this.player.seek(Math.floor(startSeconds));
             if (this._pendingPlay) this.player.play(); else this.player.pause();
             this._pendingPlay = null;
-            // 👇 Вот здесь сообщаем index.js, что плеер реально готов
             if (this.onReadyCallback) this.onReadyCallback();
         });
 
