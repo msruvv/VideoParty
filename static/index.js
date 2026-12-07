@@ -394,7 +394,9 @@ function bindAdHandlers() {
         isLocalAdPlaying = true;
         isRemoteAction = true;
         clearTimeout(remoteActionTimeout);
-        sendCommand({ action: 'ad_pause' });
+        const currentTime = player.getCurrentTime();
+        lastTime = currentTime;
+        sendCommand({ action: 'ad_pause', time: currentTime }); // 👈 добавили time
     });
 
     player.onAdEnd(() => {
@@ -413,6 +415,8 @@ function bindAdHandlers() {
             sendCommand({ action: 'ad_resume', time: currentTime });
             // И запрашиваем синхронизацию на всякий случай
             sendCommand({ action: 'request_sync' });
+            // 👇 Сам тоже продолжаем — сервер шлёт play всем КРОМЕ отправителя
+            player.play();
         }
     });
 }
