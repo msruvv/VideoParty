@@ -383,14 +383,14 @@ function notifyServerAboutLeave() {
     }
 }
 
-
 function bindAdHandlers() {
     isLocalAdPlaying = false;
-    if (platform !== 'rutube') return;
+    // Реклама поддерживается для Rutube и VK
+    if (platform !== 'rutube' && platform !== 'vk') return;
     if (typeof player.onAdStart !== 'function') return;
 
     player.onAdStart(() => {
-        console.log('[index] Реклама началась — ad_pause всем');
+        console.log(`[index] Реклама началась (${platform}) — ad_pause всем`);
         isLocalAdPlaying = true;
         isRemoteAction = true;
         clearTimeout(remoteActionTimeout);
@@ -398,9 +398,10 @@ function bindAdHandlers() {
     });
 
     player.onAdEnd(() => {
-        console.log('[index] Реклама закончилась — ad_resume');
+        console.log(`[index] Реклама закончилась (${platform}) — ad_resume`);
         isLocalAdPlaying = false;
-        lastTime = player.getCurrentTime();
+        const currentTime = player.getCurrentTime();
+        lastTime = currentTime;
         finishRemoteAction(500);
 
         if (pendingSyncState) {
@@ -408,8 +409,9 @@ function bindAdHandlers() {
             pendingSyncState = null;
             isSynced = true;
         } else {
-            sendCommand({ action: 'ad_resume' });
-            // И сам догоняем:
+            // Отправляем актуальное время, чтобы все продолжили с правильной позиции
+            sendCommand({ action: 'ad_resume', time: currentTime });
+            // И запрашиваем синхронизацию на всякий случай
             sendCommand({ action: 'request_sync' });
         }
     });
