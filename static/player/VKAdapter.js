@@ -5,6 +5,7 @@ export class VKAdapter extends BasePlayerAdapter {
         super(containerId);
         this.iframe = null;
         this.isReady = true;
+        this.player = null;
 
         setTimeout(() => {
             if (this.onReadyCallback) this.onReadyCallback();
@@ -14,7 +15,6 @@ export class VKAdapter extends BasePlayerAdapter {
     loadVideoById(videoId, startSeconds = 0, shouldPlay = false) {
         console.log("VKAdapter: Загрузка видео", videoId);
 
-        // Разбираем ID: "oid_id" или "oid_id_hash"
         const parts = videoId.split('_');
         const oid = parts[0];
         const id = parts[1];
@@ -27,11 +27,15 @@ export class VKAdapter extends BasePlayerAdapter {
                     allow="autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock;"
                     frameborder="0" allowfullscreen>
             </iframe>`;
+
+        this.iframe = this.container.querySelector('iframe');
+
+        this.player = VK.VideoPlayer(this.iframe);
     }
 
     destroy() {}
     play() { console.log("VK: play (нет API)"); }
-    pause() { console.log("VK: pause (нет API)"); }
+    pause() { if (this.player) this.player.pause(); }
     seekTo(s) { console.log("VK: seekTo (нет API)"); }
     getCurrentTime() { return 0; }
     getPlayerState() { return -1; }
