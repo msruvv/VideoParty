@@ -7,7 +7,10 @@ export class VKAdapter extends BasePlayerAdapter {
         this.player = null;
         this.isReady = false;
         this._currentTime = 0;
+        this._playing = false;
         this._pendingPlay = false;
+        this._adStartCallback = null;
+        this._adEndCallback = null;
 
         setTimeout(() => {
             if (this.onReadyCallback) this.onReadyCallback();
@@ -21,6 +24,7 @@ export class VKAdapter extends BasePlayerAdapter {
         this.isReady = false;
         this._pendingPlay = shouldPlay;
         this._currentTime = startSeconds;
+        this._playing = false;
 
         const parts = videoId.split('_');
         const oid = parts[0];
@@ -45,15 +49,37 @@ export class VKAdapter extends BasePlayerAdapter {
             this._pendingPlay = null;
         });
 
-        // 👇 ЭТО ДЕЛАЕТ СИНХРОНИЗАЦИЮ ПАУЗЫ
-        this.player.on('paused', () => {
-            if (this.onStateChangeCallback) this.onStateChangeCallback({ data: 2 });
-        });
+        // ===== PLAY / PAUSE =====
         this.player.on('started', () => {
+            this._playing = true;
             if (this.onStateChangeCallback) this.onStateChangeCallback({ data: 1 });
         });
+        this.player.on('resumed', () => {
+            this._playing = true;
+            if (this.onStateChangeCallback) this.onStateChangeCallback({ data: 1 });
+        });
+        this.player.on('paused', () => {
+            this._playing = false;
+            if (this.onStateChangeCallback) this.onStateChangeCallback({ data: 2 });
+        });
+        this.player.on('ended', () => {
+            this._playing = false;
+            if (this.onStateChangeCallback) this.onStateChangeCallback({ data: 0 });
+        });
+
+        // ===== ВРЕМЯ (для seek и синхронизации) =====
         this.player.on('timeupdate', (s) => {
             if (s && typeof s.time === 'number') this._currentTime = s.time;
+        });
+
+        // ===== РЕКЛАМА =====
+        this.player.on('adStarted', () => {
+            console.log('[VK] Реклама началась');
+            if (this._adStartCallback) this._adStartCallback();
+        });
+        this.player.on('adCompleted', () => {
+            console.log('[VK] Реклама закончилась');
+            if (this._adEndCallback) this._adEndCallback();
         });
     }
 
@@ -63,10 +89,22 @@ export class VKAdapter extends BasePlayerAdapter {
         if (this.container) this.container.innerHTML = '';
     }
 
+    // ===== УПРАВЛЕНИЕ =====
     play()    { if (this.player && this.isReady) this.player.play(); }
     pause()   { if (this.player && this.isReady) this.player.pause(); }
-    seekTo(s) { if (this.player && this.isReady) this.player.seek(Math.floor(s)); }
+    seekTo(s) {
+        if (this.player && this.isReady) {
+            this.player.seek(Math.floor(s));
+            this._currentTime = s;
+        }
+    }
+    unmute()  { if (this.player && this.isReady && this.player.unmute) this.player.unmute(); }
+    mute()    { if (this.player && this.isReady && this.player.mute) this.player.mute(); }
+
     getCurrentTime() { return this._currentTime; }
-    getPlayerState() { return this.isReady ? 1 : 2; }
-    unmute()  { if (this.player && this.isReady) this.player.unmute(); }
+    getPlayerState() { return this._playing ? 1 : 2; }
+
+    // ===== РЕКЛАМА (для index.js) =====
+    onAdStart(cb) { this._adStartCallback = cb; }
+    onAdEnd(cb)   { this._adEndCallback = cb; }
 }
