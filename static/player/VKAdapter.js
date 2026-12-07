@@ -9,6 +9,7 @@ export class VKAdapter extends BasePlayerAdapter {
         this._currentTime = 0;
         this._playing = false;
         this._pendingPlay = false;
+        this._adPlaying = false;
         this._adStartCallback = null;
         this._adEndCallback = null;
 
@@ -25,6 +26,7 @@ export class VKAdapter extends BasePlayerAdapter {
         this._pendingPlay = shouldPlay;
         this._currentTime = startSeconds;
         this._playing = false;
+        this._adPlaying = false;
 
         const parts = videoId.split('_');
         const oid = parts[0];
@@ -67,21 +69,20 @@ export class VKAdapter extends BasePlayerAdapter {
             if (this.onStateChangeCallback) this.onStateChangeCallback({ data: 0 });
         });
 
-        // ===== ВРЕМЯ (для seek и синхронизации) =====
-        this.player.on('timeupdate', (s) => {
-            if (s && typeof s.time === 'number') this._currentTime = s.time;
-        });
-
-        // ===== РЕКЛАМА =====
+        // ===== ВРЕМЯ / РЕКЛАМА =====
         this.player.on('adStarted', () => {
-            console.log('[VK] Реклама началась');
+            this._adPlaying = true;
             if (this._adStartCallback) this._adStartCallback();
         });
         this.player.on('adCompleted', () => {
-            console.log('[VK] Реклама закончилась');
+            this._adPlaying = false;
             if (this._adEndCallback) this._adEndCallback();
         });
-    }
+        this.player.on('timeupdate', (s) => {
+            if (this._adPlaying) return;
+            if (s && typeof s.time === 'number') this._currentTime = s.time;
+        });
+    }   // 👈 ВОТ ЭТА СКОБКА ЗАКРЫВАЕТ loadVideoById
 
     destroy() {
         if (this.player) { try { this.player.destroy(); } catch (e) {} this.player = null; }
@@ -89,7 +90,6 @@ export class VKAdapter extends BasePlayerAdapter {
         if (this.container) this.container.innerHTML = '';
     }
 
-    // ===== УПРАВЛЕНИЕ =====
     play()    { if (this.player && this.isReady) this.player.play(); }
     pause()   { if (this.player && this.isReady) this.player.pause(); }
     seekTo(s) {
@@ -104,7 +104,6 @@ export class VKAdapter extends BasePlayerAdapter {
     getCurrentTime() { return this._currentTime; }
     getPlayerState() { return this._playing ? 1 : 2; }
 
-    // ===== РЕКЛАМА (для index.js) =====
     onAdStart(cb) { this._adStartCallback = cb; }
     onAdEnd(cb)   { this._adEndCallback = cb; }
 }
