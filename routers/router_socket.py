@@ -184,9 +184,15 @@ async def websocket_endpoint(
                 async with async_session_maker() as db:
                     room = await db.get(models.Room, room_id)
                     if room:
+                        # 👇 Сохраняем актуальное время, если клиент его прислал
+                        if data.get("time") is not None:
+                            room.current_time = data["time"]
                         room.is_playing = False
                         await db.commit()
-                await manager.broadcast(room_id, {"action": "ad_pause"}, sender_id=user_id)
+                await manager.broadcast(room_id, {
+                    "action": "ad_pause",
+                    "time": data.get("time")  # пробрасываем время и остальным
+                }, sender_id=user_id)
                 continue
 
             if action == "request_sync":
@@ -235,16 +241,6 @@ async def websocket_endpoint(
 
                 await manager.broadcast(room_id, data, sender_id=user_id)
                 await websocket.send_json(data)
-                continue
-
-            if action == "ad_pause":
-                # Кто-то начал рекламу — ставим комнату на паузу
-                async with async_session_maker() as db:
-                    room = await db.get(models.Room, room_id)
-                    if room:
-                        room.is_playing = False
-                        await db.commit()
-                await manager.broadcast(room_id, {"action": "ad_pause"}, sender_id=user_id)
                 continue
 
             if action == "ad_resume":
