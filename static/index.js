@@ -151,7 +151,9 @@ function connectWebSocket() {
             if (!isSynced) {
                 applySyncState(msg);
                 isSynced = true;
-                setTimeout(() => player.play(), 300); // Включаем после перемотки
+                if (msg.playing) {
+                    setTimeout(() => player.play(), 300);
+                }
                 return;
             }
 
