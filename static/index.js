@@ -395,6 +395,7 @@ if (deleteRoomBtn) {
     deleteRoomBtn.addEventListener('click', () => {
         if (!confirm('Удалить комнату? Все сообщения будут удалены, и все участники будут отключены.')) return;
         sendCommand({ action: 'delete_room' });
+        setTimeout(() => { window.location.href = '/'; }, 300);
     });
 }
 
@@ -448,7 +449,7 @@ function bindAdHandlers() {
         clearTimeout(remoteActionTimeout);
         const currentTime = player.getCurrentTime();
         lastTime = currentTime;
-        sendCommand({ action: 'ad_pause', time: currentTime }); // 👈 добавили time
+        sendCommand({ action: 'ad_pause', time: currentTime });
     });
 
     player.onAdEnd(() => {
@@ -467,7 +468,6 @@ function bindAdHandlers() {
             sendCommand({ action: 'ad_resume', time: currentTime });
             // И запрашиваем синхронизацию на всякий случай
             sendCommand({ action: 'request_sync' });
-            // 👇 Сам тоже продолжаем — сервер шлёт play всем КРОМЕ отправителя
             player.play();
         }
     });
