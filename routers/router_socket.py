@@ -95,7 +95,7 @@ async def websocket_endpoint(
             .options(joinedload(models.Message.user))
             .where(models.Message.room_id == room_id)
             .order_by(models.Message.id.desc())
-            .limit(50)
+            .limit(100)
         )
         db_messages = list(reversed(msg_result.scalars().all()))
 
@@ -122,7 +122,7 @@ async def websocket_endpoint(
             "messages": history,
         })
 
-        join_text = f"{username} присоединился."
+        join_text = f"{username} присоединился"
         sys_msg = models.Message(room_id=room_id, user_id=None, text=join_text)
         db.add(sys_msg)
         await db.commit()
@@ -179,7 +179,7 @@ async def websocket_endpoint(
                     left = True
                     manager.remove_connection(room_id, user_id)
 
-                    leave_text = f"{username} покинул."
+                    leave_text = f"{username} покинул"
                     async with async_session_maker() as db:
                         sys_msg = models.Message(room_id=room_id, user_id=None, text=leave_text)
                         db.add(sys_msg)
