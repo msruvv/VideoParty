@@ -17,13 +17,19 @@ let lastTime = 0;
 let seekCheckInterval = null;
 let remoteActionTimeout = null;
 let pendingSyncState = null;
-let isSynced = false; // <--- НОВЫЙ ФЛАГ: получили ли мы актуальное состояние из БД
+let isSynced = false;
 let isLocalAdPlaying = false;
+let wasHidden = false;
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+        wasHidden = true;
+    }
+});
 
 const SEEK_CHECK_MS = 500;
 const SEEK_THRESHOLD = 1.5;
 
-// 2. Фабрика плееров
 function createPlayerAdapter(platformName, containerId) {
     console.log('Создаем адаптер:', platformName);
     if (platformName === 'vk') return new VKAdapter(containerId);
@@ -31,7 +37,6 @@ function createPlayerAdapter(platformName, containerId) {
     return new YouTubeAdapter(containerId);
 }
 
-// Смена платформы
 function recreatePlayer(newPlatform, videoId, time, playing) {
     console.log('Смена платформы на:', newPlatform);
     platform = newPlatform;
@@ -88,16 +93,19 @@ function initPlayer() {
         if (isRemoteAction) return;
         const time = player.getCurrentTime();
 
-        if (event.data === 1) { // PLAYING
+        if (event.data === 1) {
             if (!isSynced) {
-                console.log("index.js: Локальный Play до синхронизации. Запрашиваем время у сервера...");
-                // Отправляем серверу специальный запрос
                 sendCommand({ action: 'request_sync' });
             } else {
+                if (document.visibilityState === 'visible' && wasHidden) {
+                    wasHidden = false;
+                    sendCommand({ action: 'request_sync' });
+                    return;
+                }
                 sendCommand({ action: 'play', time });
                 lastTime = time;
             }
-        } else if (event.data === 2) { // PAUSED
+        } else if (event.data === 2) {
             sendCommand({ action: 'pause', time });
             lastTime = time;
         }
