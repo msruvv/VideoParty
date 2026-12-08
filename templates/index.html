@@ -171,8 +171,29 @@
             #sendBtn, #changeVideoBtn, #shareBtn { min-width: 44px; min-height: 44px; }
         }
 
-        #mobile-menu { display: none; }
+        /* ===== МЕНЮ (вне #header, fixed) ===== */
+        #mobile-menu {
+            display: none;
+            position: fixed;
+            right: 12px;
+            top: 56px;
+            width: 16rem;
+            z-index: 50;
+            flex-direction: column;
+            gap: 8px;
+            padding: 8px;
+            background: #1f2937;
+            border: 1px solid #374151;
+            border-radius: 8px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+        }
         #mobile-menu.open { display: flex; }
+
+        @media (max-width: 1023px) {
+            #mobile-menu {
+                top: calc(env(safe-area-inset-top) + 56px);
+            }
+        }
 
         /* ===== МОБИЛЬНАЯ РАСКЛАДКА ===== */
         @media (max-width: 1023px) {
@@ -212,24 +233,24 @@
             <h1 class="text-base sm:text-2xl font-bold break-all">
                 Комната: {{ room_id }}
             </h1>
-            <div class="relative">
-                <button id="menuBtn" class="text-white p-2 rounded hover:bg-gray-700 active:bg-gray-600">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-                    </svg>
+            <button id="menuBtn" class="text-white p-2 rounded hover:bg-gray-700 active:bg-gray-600">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+            </button>
+        </div>
+
+        <!-- 👇 Меню вынесено из #header, чтобы не скрываться при клавиатуре -->
+        <div id="mobile-menu">
+            <button id="shareBtn" class="w-full text-left bg-green-600 hover:bg-green-700 active:bg-green-800 text-white px-4 py-2 rounded font-bold">
+                Скопировать ссылку
+            </button>
+            <div class="border-t border-gray-700 pt-2">
+                <input type="text" id="videoUrlInput" placeholder="Ссылка на YouTube, VK, Rutube"
+                       class="w-full p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 mb-2">
+                <button id="changeVideoBtn" class="w-full bg-red-600 hover:bg-red-700 active:bg-red-800 text-white px-4 py-2 rounded font-bold">
+                    Сменить видео
                 </button>
-                <div id="mobile-menu" class="absolute right-0 mt-2 w-64 bg-gray-800 border border-gray-700 rounded-lg shadow-xl flex-col p-2 gap-2 z-50">
-                    <button id="shareBtn" class="w-full text-left bg-green-600 hover:bg-green-700 active:bg-green-800 text-white px-4 py-2 rounded font-bold">
-                        Скопировать ссылку
-                    </button>
-                    <div class="border-t border-gray-700 pt-2">
-                        <input type="text" id="videoUrlInput" placeholder="Ссылка на YouTube, VK, Rutube"
-                               class="w-full p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 mb-2">
-                        <button id="changeVideoBtn" class="w-full bg-red-600 hover:bg-red-700 active:bg-red-800 text-white px-4 py-2 rounded font-bold">
-                            Сменить видео
-                        </button>
-                    </div>
-                </div>
             </div>
         </div>
 
@@ -322,7 +343,8 @@
             mobileMenu.classList.toggle('open');
         });
 
-        document.addEventListener('click', (e) => {
+        // 👇 pointerdown вместо click — срабатывает до focus, меню не закрывается при тапе по полю
+        document.addEventListener('pointerdown', (e) => {
             if (!mobileMenu.contains(e.target) && !menuBtn.contains(e.target)) {
                 mobileMenu.classList.remove('open');
             }
