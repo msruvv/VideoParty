@@ -1,4 +1,5 @@
 # routers/router_auth.py
+import os
 from fastapi import APIRouter, Depends, HTTPException, status, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +19,7 @@ class UserCreate(BaseModel):
     password: str
 
 
-# 1. РЕГИСТРАЦИЯ
+# РЕГИСТРАЦИЯ
 @router.post("/register")
 async def register(user_data: UserCreate, db: AsyncSession = Depends(get_db)):
     # Проверяем, есть ли такой пользователь
@@ -26,7 +27,7 @@ async def register(user_data: UserCreate, db: AsyncSession = Depends(get_db)):
     if result.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Пользователь уже существует")
 
-    # Создаем нового (пароль хешируем!)
+    # Создаем нового
     new_user = models.User(
         username=user_data.username,
         hashed_password=get_password_hash(user_data.password)
@@ -38,10 +39,10 @@ async def register(user_data: UserCreate, db: AsyncSession = Depends(get_db)):
     return {"message": "Пользователь создан", "user_id": new_user.id}
 
 
-# 2. ЛОГИН (Установка HttpOnly Cookie)
+# ЛОГИН
 @router.post("/login")
 async def login(
-        response: Response,  # <--- Добавляем Response для установки куки
+        response: Response,
         form_data: OAuth2PasswordRequestForm = Depends(),
         db: AsyncSession = Depends(get_db)
 ):
@@ -63,17 +64,16 @@ async def login(
     response.set_cookie(
         key="access_token",
         value=access_token,
-        httponly=True,  # Защита от XSS (JS не увидит токен)
+        httponly=True,  # Защита от XSS
         samesite="lax",  # Защита от CSRF
-        secure=False,  # Поставьте True, если перейдете на HTTPS
-        max_age=60 * 60 * 24 * 7  # Живет 7 дней
+        secure=True if os.getenv("RENDER") else False,  # Поставьте True, если перейдете на HTTPS
+        max_age=60 * 60 * 24 * 7
     )
 
-    # В ответе возвращаем только данные пользователя (без токена!)
     return {"message": "Успешный вход", "username": user.username, "user_id": user.id}
 
 
-# 3. ПОЛУЧЕНИЕ ДАННЫХ ПРОФИЛЯ (Защищенный эндпоинт)
+# ПОЛУЧЕНИЕ ДАННЫХ ПРОФИЛЯ
 @router.get("/me")
 async def read_users_me(current_user: models.User = Depends(get_current_user)):
     return {
