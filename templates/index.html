@@ -314,13 +314,15 @@
 
                 const focused = document.activeElement;
                 const isChatInputFocused = focused && focused.id === 'textInput';
+                const vvShrunk = vv ? vv.height < window.innerHeight - 140 : false;
 
-                if (isChatInputFocused) {
+                if (isChatInputFocused && vvShrunk) {
                     document.body.classList.add('keyboard-open');
                 } else {
-                    const vvShrunk = vv ? vv.height < window.innerHeight - 140 : false;
-                    if (!vvShrunk) {
-                        document.body.classList.remove('keyboard-open');
+                    document.body.classList.remove('keyboard-open');
+                    // 👇 клавиатура скрылась, но фокус остался — принудительно убираем
+                    if (!vvShrunk && isChatInputFocused) {
+                        textInput.blur();
                     }
                 }
 
@@ -330,7 +332,6 @@
                     });
                 }
             }
-
             if (vv) {
                 vv.addEventListener('resize', syncViewport);
                 vv.addEventListener('scroll', syncViewport);
