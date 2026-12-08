@@ -174,6 +174,33 @@ async def websocket_endpoint(
                     break
                 continue
 
+            if action == "delete_room":
+                async with async_session_maker() as db:
+                    # Удаляем сообщения комнаты
+                    msg_result = await db.execute(
+                        select(models.Message).where(models.Message.room_id == room_id)
+                    )
+                    for m in msg_result.scalars().all():
+                        await db.delete(m)
+                    # Удаляем саму комнату
+                    room = await db.get(models.Room, room_id)
+                    if room:
+                        await db.delete(room)
+                    await db.commit()
+
+                # Уведомляем всех, кроме отправителя, что комната удалена
+                await manager.broadcast(room_id, {"action": "room_deleted"}, sender_id=user_id)
+
+                # Отключаем всех из комнаты
+                if room_id in manager.connections:
+                    for uid, conn in list(manager.connections[room_id].items()):
+                        try:
+                            await conn.close(code=1000, reason="Room deleted")
+                        except Exception:
+                            pass
+                    del manager.connections[room_id]
+                break
+
             if action == "leave":
                 if not left:
                     left = True
