@@ -196,7 +196,16 @@ function connectWebSocket() {
     };
 
     ws.onclose = () => {
-        document.getElementById('status').innerText = 'Отключено';
+        document.getElementById('status').innerText = 'Переподключение...';
+        if (notifyServerAboutLeave._leaving) return;
+        setTimeout(() => {
+            console.log('Переподключение к WebSocket...');
+            connectWebSocket();
+        }, 3000);
+    };
+
+    ws.onerror = () => {
+        document.getElementById('status').innerText = 'Ошибка соединения';
     };
 }
 
@@ -377,9 +386,10 @@ if (shareBtn) {
 
 // Функция для явного сообщения серверу о выходе
 function notifyServerAboutLeave() {
+    notifyServerAboutLeave._leaving = true;
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ action: 'leave' }));
-        ws.close(); // Принудительно закрываем сокет
+        ws.close();
     }
 }
 
