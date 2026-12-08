@@ -228,7 +228,7 @@
         <!-- Шапка -->
         <div id="header" class="w-full max-w-[1400px] flex items-center justify-between px-3 sm:px-6 py-2 sm:py-3 shrink-0">
             <h1 class="text-base sm:text-2xl font-bold break-all">
-                Комната: {{ room_id }}
+                {{ room_title or room_id }}
             </h1>
             <button id="menuBtn" class="text-white p-2 rounded hover:bg-gray-700 active:bg-gray-600">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -237,7 +237,6 @@
             </button>
         </div>
 
-        <!-- Меню вне #header, чтобы не скрываться при клавиатуре -->
         <div id="mobile-menu">
             <button id="shareBtn" class="w-full text-left bg-green-600 hover:bg-green-700 active:bg-green-800 text-white px-4 py-2 rounded font-bold">
                 Скопировать ссылку
