@@ -56,6 +56,13 @@
         <!-- Форма: Создать -->
         <form id="form-create" action="/create_chat" method="post" class="flex flex-col gap-3 sm:gap-4">
             <input type="hidden" name="username" id="create-username-input">
+
+            <div>
+                <label class="block text-sm text-gray-400 mb-1">Название комнаты (необязательно)</label>
+                <input type="text" name="room_title" maxlength="100" placeholder="Например: Вечерний киносеанс"
+                       class="w-full p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500">
+            </div>
+
             <div>
                 <label class="block text-sm text-gray-400 mb-1">Ссылка на видео (YouTube, VK, Rutube)</label>
                 <input type="url" name="video_url" required placeholder="https://youtube.com/watch?v=..."
