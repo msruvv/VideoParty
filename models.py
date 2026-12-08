@@ -14,21 +14,20 @@ class User(Base):
     hashed_password: Mapped[str] = mapped_column(String)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=datetime.datetime.utcnow)
 
-    # Связи (один пользователь -> много сообщений)
     messages: Mapped[List["Message"]] = relationship(back_populates="user")
 
 
 class Room(Base):
     __tablename__ = "rooms"
 
-    # Уникальный строковый ID комнаты (тот самый длинный токен)
     id: Mapped[str] = mapped_column(String(50), primary_key=True)
-    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=True)  # Может быть NULL для гостей
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+    title: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
     video_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     platform: Mapped[Optional[str]] = mapped_column(String, nullable=True)
 
-    # Хранение тайминга видео (чтобы вернуться на 1:11)
     current_time: Mapped[float] = mapped_column(Float, default=0.0)
     is_playing: Mapped[bool] = mapped_column(Boolean, default=False)
 
@@ -36,7 +35,6 @@ class Room(Base):
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=datetime.datetime.utcnow,
                                                           onupdate=datetime.datetime.utcnow)
 
-    # Связи (одна комната -> много сообщений)
     messages: Mapped[List["Message"]] = relationship(back_populates="room")
 
 
@@ -45,11 +43,10 @@ class Message(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     room_id: Mapped[str] = mapped_column(ForeignKey("rooms.id"))
-    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)  # NULL, если гость
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
 
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=datetime.datetime.utcnow, index=True)
 
-    # Связи
     room: Mapped["Room"] = relationship(back_populates="messages")
     user: Mapped[Optional["User"]] = relationship(back_populates="messages")
