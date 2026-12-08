@@ -305,6 +305,7 @@
         (function () {
             const vv = window.visualViewport;
             const root = document.documentElement;
+            let keyboardWasOpen = false;
 
             function syncViewport() {
                 const height = vv ? vv.height : window.innerHeight;
@@ -318,10 +319,11 @@
 
                 if (isChatInputFocused && vvShrunk) {
                     document.body.classList.add('keyboard-open');
+                    keyboardWasOpen = true;
                 } else {
                     document.body.classList.remove('keyboard-open');
-                    // 👇 клавиатура скрылась, но фокус остался — принудительно убираем
-                    if (!vvShrunk && isChatInputFocused) {
+                    if (keyboardWasOpen && !vvShrunk && isChatInputFocused) {
+                        keyboardWasOpen = false;
                         textInput.blur();
                     }
                 }
@@ -332,6 +334,7 @@
                     });
                 }
             }
+
             if (vv) {
                 vv.addEventListener('resize', syncViewport);
                 vv.addEventListener('scroll', syncViewport);
