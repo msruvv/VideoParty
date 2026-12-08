@@ -145,6 +145,12 @@ function connectWebSocket() {
             return;
         }
 
+        if (msg.action === 'room_deleted') {
+            alert('Комната удалена');
+            window.location.href = '/';
+            return;
+        }
+
         if (msg.action === 'chat') {
             renderMessage(msg);
             return;
@@ -383,6 +389,14 @@ document.getElementById('changeVideoBtn').onclick = () => {
     sendCommand({ action: 'change_video', videoId: videoId, platform: newPlatform });
     document.getElementById('videoUrlInput').value = '';
 };
+
+const deleteRoomBtn = document.getElementById('deleteRoomBtn');
+if (deleteRoomBtn) {
+    deleteRoomBtn.addEventListener('click', () => {
+        if (!confirm('Удалить комнату? Все сообщения будут удалены, и все участники будут отключены.')) return;
+        sendCommand({ action: 'delete_room' });
+    });
+}
 
 const unlockOverlay = document.getElementById('unlockOverlay');
 if (unlockOverlay) {
