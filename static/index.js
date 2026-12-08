@@ -127,6 +127,24 @@ function connectWebSocket() {
     ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
 
+        if (msg.action === 'token_expired') {
+            console.log('[index] Токен истекает, обновляем');
+            fetch('/auth/refresh', { method: 'POST', credentials: 'include' })
+                .then(res => res.ok ? res.json() : Promise.reject())
+                .then(data => {
+                    sendCommand({ action: 'update_token', token: data.access_token });
+                })
+                .catch(() => {
+                    window.location.href = '/?error=session_expired';
+                });
+            return;
+        }
+
+        if (msg.action === 'token_updated') {
+            console.log('[index] Токен обновлён, соединение продолжается');
+            return;
+        }
+
         if (msg.action === 'chat') {
             renderMessage(msg);
             return;
