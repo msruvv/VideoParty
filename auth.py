@@ -4,23 +4,20 @@ from fastapi import Depends, HTTPException, status, Cookie
 from typing import Optional
 import jwt
 from pwdlib import PasswordHash
-from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
+from config import settings
 from database import get_db
 import models
 
-# Секретный ключ (в продакшене должен быть в .env файле и длинным)
-SECRET_KEY = "super_secret_key_dont_share_it"
+SECRET_KEY = settings.SECRET_KEY
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # Токен живет 7 дней
+ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7
 
-# Инициализация хешера паролей (современный алгоритм argon2)
 password_hash = PasswordHash.recommended()
 
-# Настройка OAuth2 для Swagger (кнопка Authorize)
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
 
 
@@ -39,14 +36,13 @@ def create_access_token(data: dict, expires_delta: Optional[datetime.timedelta] 
     else:
         expire = datetime.datetime.utcnow() + datetime.timedelta(minutes=15)
     to_encode.update({"exp": expire})
-    # Кодируем данные (id пользователя) в JWT-строку
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
 
 async def get_current_user(
         db: AsyncSession = Depends(get_db),
-        access_token: Optional[str] = Cookie(None)  # <--- Читаем токен из куки!
+        access_token: Optional[str] = Cookie(None)
 ) -> models.User:
     if not access_token:
         raise HTTPException(status_code=401, detail="Токен не найден в куки")
