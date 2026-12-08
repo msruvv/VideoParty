@@ -53,7 +53,6 @@
             grid-template-columns: minmax(0, 1fr) 32px;
         }
 
-        /* Кружок-аватар со смайликом */
         .msg-wrapper::before {
             content: '😊';
             font-size: 20px;
@@ -111,7 +110,7 @@
         .msg .time { font-size: 10px; color: #888; float: right; margin-top: 8px; margin-left: 12px; line-height: 1; }
         .msg.self .time { color: #d1e7ff; }
 
-        /* ===== СИСТЕМНЫЕ СООБЩЕНИЯ (без аватара) ===== */
+        /* ===== СИСТЕМНЫЕ СООБЩЕНИЯ ===== */
         .wrapper-system {
             align-self: center;
             display: flex;
@@ -133,9 +132,6 @@
         }
         .msg.system .time { display: none; }
 
-        /* Если системное сообщение всё-таки завёрнуто в .msg-wrapper
-           (или у самого .msg-wrapper есть класс system / wrapper-system) —
-           прячем аватар, имя автора и переключаем раскладку обратно на flex */
         .msg-wrapper:has(> .msg.system),
         .msg-wrapper.system,
         .msg-wrapper.wrapper-system {
@@ -214,6 +210,7 @@
                 min-height: 0;
             }
 
+            /* keyboard-open включается ТОЛЬКО когда фокус в чате */
             body.keyboard-open #header { display: none; }
 
             body.keyboard-open #video-wrapper {
@@ -240,7 +237,7 @@
             </button>
         </div>
 
-        <!-- 👇 Меню вынесено из #header, чтобы не скрываться при клавиатуре -->
+        <!-- Меню вне #header, чтобы не скрываться при клавиатуре -->
         <div id="mobile-menu">
             <button id="shareBtn" class="w-full text-left bg-green-600 hover:bg-green-700 active:bg-green-800 text-white px-4 py-2 rounded font-bold">
                 Скопировать ссылку
@@ -317,7 +314,12 @@
                 root.style.setProperty('--app-height', Math.round(height) + 'px');
                 root.style.setProperty('--vv-offset-top', Math.round(offsetTop) + 'px');
 
-                const keyboardOpen = vv ? vv.height < window.innerHeight - 140 : false;
+                // 👇 клавиатура считается "открытой" только если фокус в поле чата
+                const focused = document.activeElement;
+                const isChatInputFocused = focused && focused.id === 'textInput';
+                const keyboardOpen = vv
+                    ? (vv.height < window.innerHeight - 140) && isChatInputFocused
+                    : false;
                 document.body.classList.toggle('keyboard-open', keyboardOpen);
 
                 if (keyboardOpen && messagesEl) {
@@ -331,6 +333,11 @@
             }
             window.addEventListener('resize', syncViewport);
             window.addEventListener('orientationchange', () => setTimeout(syncViewport, 300));
+
+            // 👇 пересчитываем при смене фокуса, чтобы keyboard-open включался/выключался корректно
+            document.addEventListener('focusin', syncViewport);
+            document.addEventListener('focusout', () => setTimeout(syncViewport, 50));
+
             syncViewport();
         })();
 
@@ -343,7 +350,7 @@
             mobileMenu.classList.toggle('open');
         });
 
-        // 👇 pointerdown вместо click — срабатывает до focus, меню не закрывается при тапе по полю
+        // pointerdown вместо click — срабатывает до focus, меню не закрывается при тапе по полю
         document.addEventListener('pointerdown', (e) => {
             if (!mobileMenu.contains(e.target) && !menuBtn.contains(e.target)) {
                 mobileMenu.classList.remove('open');
