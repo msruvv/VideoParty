@@ -1,4 +1,6 @@
 import re
+import time
+import asyncio
 from typing import Dict, List, Optional
 from fastapi import WebSocket, WebSocketDisconnect, APIRouter, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,7 +53,6 @@ async def websocket_endpoint(
         user_id: str,
         username: str = Query("Аноним")
 ):
-    # 1. ДОСТАЕМ ТОКЕН ИЗ КУКИ
     token = websocket.cookies.get("access_token")
 
     if not token:
@@ -60,10 +61,13 @@ async def websocket_endpoint(
 
     try:
         payload = jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
+        if payload.get("type") != "access":
+            raise InvalidTokenError
         authenticated_user_id = payload.get("sub")
         authenticated_username = payload.get("username", username)
         if not authenticated_user_id:
             raise InvalidTokenError
+        token_exp = payload.get("exp")
     except Exception:
         await websocket.close(code=1008, reason="Invalid token")
         return
@@ -74,10 +78,8 @@ async def websocket_endpoint(
     await websocket.accept()
     manager.add_connection(room_id, user_id, websocket)
 
-    # Флаг, чтобы не записать "покинул" дважды
     left = False
 
-    # 2. ПРИ ПОДКЛЮЧЕНИИ: достаем историю и состояние из БД
     async with async_session_maker() as db:
         room_result = await db.execute(select(models.Room).where(models.Room.id == room_id))
         room = room_result.scalar_one_or_none()
@@ -88,7 +90,6 @@ async def websocket_endpoint(
             await db.commit()
             await db.refresh(room)
 
-        # Достаем ПОСЛЕДНИЕ 50 сообщений (сортируем по ID)
         msg_result = await db.execute(
             select(models.Message)
             .options(joinedload(models.Message.user))
@@ -104,7 +105,6 @@ async def websocket_endpoint(
             author_name = m.user.username if m.user else "Система"
             if m.user_id is None:
                 author_name = "Система"
-
             history.append({
                 "action": "chat",
                 "user": author_name,
@@ -122,7 +122,6 @@ async def websocket_endpoint(
             "messages": history,
         })
 
-        # 3. СИСТЕМНОЕ СООБЩЕНИЕ О ВХОДЕ
         join_text = f"{username} присоединился."
         sys_msg = models.Message(room_id=room_id, user_id=None, text=join_text)
         db.add(sys_msg)
@@ -139,15 +138,42 @@ async def websocket_endpoint(
         await manager.broadcast(room_id, join_msg, sender_id=user_id)
         await websocket.send_json(join_msg)
 
-    # 4. ОСНОВНОЙ ЦИКЛ ОБРАБОТКИ СООБЩЕНИЙ
+    awaiting_token = False
+
     try:
         while True:
-            data = await websocket.receive_json()
+            try:
+                data = await asyncio.wait_for(websocket.receive_json(), timeout=10.0)
+            except asyncio.TimeoutError:
+                if token_exp and time.time() > token_exp - 60 and not awaiting_token:
+                    awaiting_token = True
+                    try:
+                        await websocket.send_json({"action": "token_expired"})
+                    except Exception:
+                        break
+                continue
+
             if not isinstance(data, dict):
                 continue
             action = data.get("action")
 
-            # ЯВНЫЙ ВЫХОД (нажал Назад, закрыл вкладку)
+            if action == "update_token":
+                new_token = data.get("token")
+                if not new_token:
+                    awaiting_token = False
+                    continue
+                try:
+                    new_payload = jwt.decode(new_token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
+                    if new_payload.get("type") != "access":
+                        raise InvalidTokenError
+                    token_exp = new_payload.get("exp")
+                    awaiting_token = False
+                    await websocket.send_json({"action": "token_updated"})
+                except Exception:
+                    await websocket.close(code=1008, reason="Invalid new token")
+                    break
+                continue
+
             if action == "leave":
                 if not left:
                     left = True
@@ -180,19 +206,12 @@ async def websocket_endpoint(
                 continue
 
             if action == "ad_pause":
-                # Кто-то начал рекламу — ставим комнату на паузу для всех
                 async with async_session_maker() as db:
                     room = await db.get(models.Room, room_id)
                     if room:
-                        # 👇 Сохраняем актуальное время, если клиент его прислал
-                        if data.get("time") is not None:
-                            room.current_time = data["time"]
                         room.is_playing = False
                         await db.commit()
-                await manager.broadcast(room_id, {
-                    "action": "ad_pause",
-                    "time": data.get("time")  # пробрасываем время и остальным
-                }, sender_id=user_id)
+                await manager.broadcast(room_id, {"action": "ad_pause"}, sender_id=user_id)
                 continue
 
             if action == "request_sync":
@@ -209,7 +228,6 @@ async def websocket_endpoint(
                         })
                 continue
 
-            # ЧАТ
             if action == "chat":
                 text = data.get("text", "")
                 async with async_session_maker() as db:
@@ -228,7 +246,6 @@ async def websocket_endpoint(
                 await websocket.send_json({**msg, "is_self": True})
                 continue
 
-            # СМЕНА ВИДЕО
             if action == "change_video":
                 async with async_session_maker() as db:
                     room = await db.get(models.Room, room_id)
@@ -247,22 +264,19 @@ async def websocket_endpoint(
                 async with async_session_maker() as db:
                     room = await db.get(models.Room, room_id)
                     if room:
-                        # Если клиент прислал актуальное время — сохраняем его
                         if data.get("time") is not None:
                             room.current_time = data["time"]
                         room.is_playing = True
                         await db.commit()
-                        time = room.current_time
+                        time_val = room.current_time
                     else:
-                        time = data.get("time", 0)
-                # Рассылаем play всем, кроме отправителя
+                        time_val = data.get("time", 0)
                 await manager.broadcast(room_id, {
                     "action": "play",
-                    "time": time
+                    "time": time_val
                 }, sender_id=user_id)
                 continue
 
-            # PLAY, PAUSE, SEEK
             if action in ["play", "pause", "seek"]:
                 async with async_session_maker() as db:
                     room = await db.get(models.Room, room_id)
@@ -275,7 +289,6 @@ async def websocket_endpoint(
                 await manager.broadcast(room_id, data, sender_id=user_id)
 
     except WebSocketDisconnect:
-        # Если сокет оборвался аварийно (без action: leave)
         if not left:
             left = True
             manager.remove_connection(room_id, user_id)
