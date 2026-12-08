@@ -7,7 +7,6 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 
-# Импортируем базу данных и модели
 from database import async_session_maker
 import models
 
@@ -69,13 +68,16 @@ async def home_page(request: Request):
 async def create_chat(
         request: Request,
         username: str = Form(...),
-        video_url: str = Form(...)
+        video_url: str = Form(...),
+        room_title: str = Form("")   # 👈 НОВОЕ поле, необязательное
 ):
     room_id = secrets.token_urlsafe(8)
     user_id = str(random.randint(100, 100000))
 
+    # Обрезаем и ограничиваем длину названия
+    title = room_title.strip()[:100] or None
+
     async with async_session_maker() as db:
-        # 1. Распознаем платформу и ID видео
         video_id = extract_vk_id(video_url)
         platform = "vk"
 
@@ -93,16 +95,15 @@ async def create_chat(
                 "error": "Не удалось распознать ссылку. Поддерживаются YouTube, VK Видео и Rutube."
             })
 
-        # 2. Создаем комнату в БД
         new_room = models.Room(
             id=room_id,
             video_id=video_id,
-            platform=platform
+            platform=platform,
+            title=title
         )
         db.add(new_room)
         await db.commit()
 
-    # 3. Редирект на GET-страницу комнаты
     return RedirectResponse(url=f"/room/{room_id}", status_code=303)
 
 
@@ -112,13 +113,11 @@ async def join_chat(
         username: str = Form(...),
         room_id: str = Form(...)
 ):
-    # Если вставили полную ссылку, вытаскиваем ID
     if "/room/" in room_id:
         room_id = room_id.split("/room/")[-1].strip("/")
 
     validate_room_id(room_id)
 
-    # Проверяем комнату в БД
     async with async_session_maker() as db:
         result = await db.execute(select(models.Room).where(models.Room.id == room_id))
         existing_room = result.scalar_one_or_none()
@@ -129,7 +128,6 @@ async def join_chat(
                 "error": "Комната не найдена."
             })
 
-    # Редирект на GET-страницу комнаты
     return RedirectResponse(url=f"/room/{room_id}", status_code=303)
 
 
@@ -137,9 +135,8 @@ async def join_chat(
 async def room_page(
     request: Request,
     room_id: str,
-    access_token: Optional[str] = Cookie(None) # <--- Читаем куку
+    access_token: Optional[str] = Cookie(None)
 ):
-    # 1. ПРОВЕРКА АВТОРИЗАЦИИ
     if not access_token:
         return RedirectResponse(url="/?error=not_authorized", status_code=303)
 
@@ -150,10 +147,8 @@ async def room_page(
         if not user_id:
             raise Exception("No user id")
     except Exception:
-        # Если токен протух или битый — на главную
         return RedirectResponse(url="/?error=invalid_token", status_code=303)
 
-    # 2. ПРОВЕРКА КОМНАТЫ
     validate_room_id(room_id)
     async with async_session_maker() as db:
         result = await db.execute(select(models.Room).where(models.Room.id == room_id))
@@ -167,13 +162,14 @@ async def room_page(
 
         video_id = existing_room.video_id
         platform = existing_room.platform
+        room_title = existing_room.title
 
-    # 3. ОТДАЕМ СТРАНИЦУ (имя и id уже берем из токена!)
     return templates.TemplateResponse("index.html", {
         "request": request,
         "room_id": room_id,
-        "username": username, # <--- Настоящее имя из токена
-        "user_id": user_id,   # <--- Настоящий ID из токена
+        "room_title": room_title,
+        "username": username,
+        "user_id": user_id,
         "initial_video_id": video_id,
         "platform": platform
     })
