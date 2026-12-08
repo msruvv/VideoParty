@@ -210,7 +210,6 @@
                 min-height: 0;
             }
 
-            /* keyboard-open включается ТОЛЬКО когда фокус в чате */
             body.keyboard-open #header { display: none; }
 
             body.keyboard-open #video-wrapper {
@@ -313,16 +312,22 @@
                 root.style.setProperty('--app-height', Math.round(height) + 'px');
                 root.style.setProperty('--vv-offset-top', Math.round(offsetTop) + 'px');
 
-                // 👇 клавиатура считается "открытой" только если фокус в поле чата
                 const focused = document.activeElement;
                 const isChatInputFocused = focused && focused.id === 'textInput';
-                const keyboardOpen = vv
-                    ? (vv.height < window.innerHeight - 140) && isChatInputFocused
-                    : false;
-                document.body.classList.toggle('keyboard-open', keyboardOpen);
 
-                if (keyboardOpen && messagesEl) {
-                    messagesEl.scrollTop = messagesEl.scrollHeight;
+                if (isChatInputFocused) {
+                    document.body.classList.add('keyboard-open');
+                } else {
+                    const vvShrunk = vv ? vv.height < window.innerHeight - 140 : false;
+                    if (!vvShrunk) {
+                        document.body.classList.remove('keyboard-open');
+                    }
+                }
+
+                if (document.body.classList.contains('keyboard-open') && messagesEl) {
+                    requestAnimationFrame(() => {
+                        messagesEl.scrollTop = messagesEl.scrollHeight;
+                    });
                 }
             }
 
@@ -333,7 +338,6 @@
             window.addEventListener('resize', syncViewport);
             window.addEventListener('orientationchange', () => setTimeout(syncViewport, 300));
 
-            // 👇 пересчитываем при смене фокуса, чтобы keyboard-open включался/выключался корректно
             document.addEventListener('focusin', syncViewport);
             document.addEventListener('focusout', () => setTimeout(syncViewport, 50));
 
@@ -349,7 +353,6 @@
             mobileMenu.classList.toggle('open');
         });
 
-        // pointerdown вместо click — срабатывает до focus, меню не закрывается при тапе по полю
         document.addEventListener('pointerdown', (e) => {
             if (!mobileMenu.contains(e.target) && !menuBtn.contains(e.target)) {
                 mobileMenu.classList.remove('open');
@@ -366,7 +369,20 @@
         });
 
         textInput.addEventListener('focus', () => {
-            if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
+            document.body.classList.add('keyboard-open');
+            if (messagesEl) {
+                requestAnimationFrame(() => {
+                    messagesEl.scrollTop = messagesEl.scrollHeight;
+                });
+            }
+        });
+
+        textInput.addEventListener('blur', () => {
+            setTimeout(() => {
+                if (document.activeElement !== textInput) {
+                    document.body.classList.remove('keyboard-open');
+                }
+            }, 100);
         });
     </script>
 </body>
