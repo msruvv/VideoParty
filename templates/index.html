@@ -418,27 +418,44 @@
             const vv = window.visualViewport;
             const root = document.documentElement;
             let keyboardWasOpen = false;
+            let baseHeight = window.innerHeight;
+
+            // Safari (iOS) сдвигает viewport (offsetTop), а не сжимает height
+            const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 
             function syncViewport() {
                 const height = vv ? vv.height : window.innerHeight;
                 const offsetTop = vv ? vv.offsetTop : 0;
+
                 root.style.setProperty('--app-height', Math.round(height) + 'px');
                 root.style.setProperty('--vv-offset-top', Math.round(offsetTop) + 'px');
 
                 const focused = document.activeElement;
                 const isChatInputFocused = focused && focused.id === 'textInput';
-                const vvShrunk = vv ? vv.height < window.innerHeight - 140 : false;
 
-                if (isChatInputFocused && keyboardWasOpen && !vvShrunk) {
-                    keyboardWasOpen = false;
-                    textInput.blur();
+                let keyboardOpen = false;
+                if (vv) {
+                    if (isSafari) {
+                        const keyboardInset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+                        keyboardOpen = keyboardInset > 100;
+                    } else {
+                        keyboardOpen = vv.height < baseHeight - 140;
+                    }
                 }
 
-                if (isChatInputFocused && vvShrunk) {
+                if (isChatInputFocused || keyboardOpen) {
                     document.body.classList.add('keyboard-open');
                     keyboardWasOpen = true;
                 } else {
                     document.body.classList.remove('keyboard-open');
+                    if (keyboardWasOpen && !keyboardOpen && isChatInputFocused) {
+                        keyboardWasOpen = false;
+                        textInput.blur();
+                    }
+                }
+
+                if (!keyboardOpen && !isChatInputFocused) {
+                    baseHeight = window.innerHeight;
                 }
 
                 if (document.body.classList.contains('keyboard-open') && messagesEl) {
@@ -487,7 +504,14 @@
 
         textInput.addEventListener('focus', () => {
             document.body.classList.add('keyboard-open');
-            setTimeout(syncViewport, 400);
+            setTimeout(() => {
+                const vv = window.visualViewport;
+                if (vv) {
+                    const root = document.documentElement;
+                    root.style.setProperty('--app-height', Math.round(vv.height) + 'px');
+                    root.style.setProperty('--vv-offset-top', Math.round(vv.offsetTop) + 'px');
+                }
+            }, 400);
             if (messagesEl) {
                 requestAnimationFrame(() => {
                     messagesEl.scrollTop = messagesEl.scrollHeight;
