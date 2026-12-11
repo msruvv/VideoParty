@@ -429,11 +429,15 @@
                 const isChatInputFocused = focused && focused.id === 'textInput';
                 const vvShrunk = vv ? vv.height < window.innerHeight - 140 : false;
 
-                if (isChatInputFocused) {
+                if (isChatInputFocused && keyboardWasOpen && !vvShrunk) {
+                    keyboardWasOpen = false;
+                    textInput.blur();
+                }
+
+                if (isChatInputFocused && vvShrunk) {
                     document.body.classList.add('keyboard-open');
                     keyboardWasOpen = true;
                 } else {
-                    // снимаем только если фокус ушёл из поля
                     document.body.classList.remove('keyboard-open');
                 }
 
