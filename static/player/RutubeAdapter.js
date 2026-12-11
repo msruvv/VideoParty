@@ -96,6 +96,7 @@ export class RutubeAdapter extends BasePlayerAdapter {
                 break;
 
             case 'player:currentTime':
+                if (this._isAdPlaying) return;
                 if (msg.data) {
                     if (msg.data.time !== undefined) this._currentTime = msg.data.time;
                     else if (msg.data.currentTime !== undefined) this._currentTime = msg.data.currentTime;
