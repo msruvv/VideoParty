@@ -49,7 +49,10 @@ def _host(url: str) -> str:
 # ============================================================
 
 _YT_HOSTS = {"youtube.com", "youtu.be", "m.youtube.com", "music.youtube.com"}
-_VK_HOSTS = {"vk.com", "vk.ru", "m.vk.com", "m.vk.ru", "video.vk.com"}
+_VK_HOSTS = {
+    "vk.com", "vk.ru", "m.vk.com", "m.vk.ru", "video.vk.com",
+    "vkvideo.ru", "www.vkvideo.ru", "vkvideo.com", "www.vkvideo.com",
+}
 _RUTUBE_HOSTS = {"rutube.ru", "m.rutube.ru"}
 
 
