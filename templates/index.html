@@ -420,7 +420,6 @@
             let keyboardWasOpen = false;
             let baseHeight = window.innerHeight;
 
-            // Safari (iOS) сдвигает viewport (offsetTop), а не сжимает height
             const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 
             function syncViewport() {
@@ -476,6 +475,34 @@
             document.addEventListener('focusout', () => setTimeout(syncViewport, 50));
 
             syncViewport();
+        })();
+
+        // ===== ПРИНУДИТЕЛЬНЫЙ BLUR ПРИ ЗАКРЫТИИ КЛАВИАТУРЫ =====
+        (function () {
+            let initialHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+
+            const handleViewportResize = () => {
+                const currentHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+
+                if (currentHeight >= initialHeight) {
+                    const activeElement = document.activeElement;
+                    if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA')) {
+                        activeElement.blur();
+                    }
+                }
+            };
+
+            if (window.visualViewport) {
+                window.visualViewport.addEventListener('resize', handleViewportResize);
+            } else {
+                window.addEventListener('resize', handleViewportResize);
+            }
+
+            window.addEventListener('orientationchange', () => {
+                setTimeout(() => {
+                    initialHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+                }, 300);
+            });
         })();
 
         // ===== МЕНЮ =====
