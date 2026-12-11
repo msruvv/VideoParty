@@ -518,6 +518,15 @@ if (deleteRoomBtn) {
     });
 }
 
+const leaveRoomBtn = document.getElementById('leaveRoomBtn');
+if (leaveRoomBtn) {
+    leaveRoomBtn.addEventListener('click', () => {
+        // Явный выход: шлём leave и закрываем сокет, чтобы не было реконнекта
+        notifyServerAboutLeave();
+        window.location.href = '/';
+    });
+}
+
 // ============================================================
 // 12. ОВЕРЛЕЙ РАЗБЛОКИРОВКИ ЗВУКА
 // ============================================================
