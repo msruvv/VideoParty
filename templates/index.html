@@ -323,10 +323,15 @@
 
         <!-- Выпадающее меню -->
         <div id="mobile-menu">
-            <button id="shareBtn" ...>Скопировать ссылку</button>
+            <button id="shareBtn" class="w-full text-left bg-green-600 hover:bg-green-700 active:bg-green-800 text-white px-4 py-2 rounded font-bold">
+                Скопировать ссылку
+            </button>
             <div class="border-t border-gray-700 pt-2">
-                <input id="videoUrlInput" ...>
-                <button id="changeVideoBtn" ...>Сменить видео</button>
+                <input type="text" id="videoUrlInput" placeholder="Ссылка на YouTube, VK, Rutube"
+                       class="w-full p-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:border-blue-500 mb-2">
+                <button id="changeVideoBtn" class="w-full bg-red-600 hover:bg-red-700 active:bg-red-800 text-white px-4 py-2 rounded font-bold">
+                    Сменить видео
+                </button>
             </div>
             <div class="border-t border-gray-700 pt-2">
                 <button id="leaveRoomBtn" class="w-full bg-gray-700 hover:bg-gray-600 active:bg-gray-500 text-white px-4 py-2 rounded font-bold">
@@ -334,7 +339,9 @@
                 </button>
             </div>
             <div class="border-t border-gray-700 pt-2">
-                <button id="deleteRoomBtn" ...>Удалить комнату</button>
+                <button id="deleteRoomBtn" class="w-full bg-gray-700 hover:bg-red-700 active:bg-red-800 text-white px-4 py-2 rounded font-bold">
+                    Удалить комнату
+                </button>
             </div>
         </div>
 
