@@ -38,7 +38,7 @@
             overflow: hidden;
         }
 
-        /* ===== СООБЩЕНИЯ + АВАТАР-СМАЙЛИК ===== */
+        /* ===== СООБЩЕНИЯ ===== */
         .msg-wrapper {
             margin: 8px 0;
             max-width: 85%;
@@ -52,6 +52,8 @@
             align-self: flex-end;
             grid-template-columns: minmax(0, 1fr) 32px;
         }
+        .msg-wrapper { -webkit-touch-callout: none; user-select: none; }
+        .msg-wrapper .msg { user-select: text; }
 
         .msg-wrapper::before {
             content: '😊';
@@ -218,6 +220,89 @@
 
             body.keyboard-open #status { display: none; }
         }
+
+        /* ===== ЦИТАТА (ответ на сообщение) ===== */
+        .msg-quote {
+            border-left: 3px solid rgba(255,255,255,0.5);
+            padding-left: 6px;
+            margin-bottom: 4px;
+            opacity: 0.85;
+            font-size: 12px;
+            max-width: 100%;
+            overflow: hidden;
+        }
+        .msg.other .msg-quote { border-left-color: #007bff; }
+        .msg-quote-author { font-weight: bold; }
+        .msg-quote-text {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* ===== КОНТЕКСТНОЕ МЕНЮ ===== */
+        #msg-context-menu {
+            position: fixed;
+            z-index: 100;
+            background: #1f2937;
+            border: 1px solid #374151;
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(0,0,0,.5);
+            padding: 4px;
+        }
+        #msg-context-menu.hidden { display: none; }
+        #msg-context-menu button {
+            background: transparent;
+            color: #fff;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 14px;
+            min-width: 120px;
+            text-align: left;
+        }
+        #msg-context-menu button:hover { background: #374151; }
+
+        /* ===== ПЛАШКА ОТВЕТА ===== */
+        #reply-preview {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 12px;
+            background: #1f2937;
+            border-top: 1px solid #374151;
+            font-size: 12px;
+            color: #cbd5e1;
+            flex-shrink: 0;
+        }
+        #reply-preview.hidden { display: none; }
+        .reply-preview-content { flex: 1; min-width: 0; }
+        .reply-preview-author { font-weight: bold; color: #60a5fa; }
+        .reply-preview-text {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #reply-cancel-btn {
+            background: transparent;
+            color: #9ca3af;
+            font-size: 16px;
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+        #reply-cancel-btn:hover { background: #374151; color: #fff; }
+
+        /* ===== БЕЙДЖИ РОЛЕЙ ===== */
+        .msg-author-name { display: inline-flex; align-items: center; gap: 4px; }
+        .role-badge {
+            display: inline-block;
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            padding: 1px 6px;
+            border-radius: 999px;
+            line-height: 1.4;
+        }
+        .role-badge.role-host { background: #f59e0b; color: #111827; }
     </style>
 </head>
 <body class="bg-gray-900 text-white">
@@ -236,6 +321,7 @@
             </button>
         </div>
 
+        <!-- Выпадающее меню -->
         <div id="mobile-menu">
             <button id="shareBtn" class="w-full text-left bg-green-600 hover:bg-green-700 active:bg-green-800 text-white px-4 py-2 rounded font-bold">
                 Скопировать ссылку
@@ -254,10 +340,12 @@
             </div>
         </div>
 
+        <!-- Данные комнаты (скрытые) -->
         <div id="room-data"
              data-room-id="{{ room_id }}"
              data-username="{{ username }}"
              data-user-id="{{ user_id }}"
+             data-role="{{ role }}"
              data-initial-video-id="{{ initial_video_id or '' }}"
              data-platform="{{ platform or 'youtube' }}"
              class="hidden">
@@ -287,6 +375,15 @@
 
                 <div id="messages" class="flex-1 overflow-y-auto p-2 flex flex-col min-h-0"></div>
 
+                <!-- Плашка ответа (одна, внутри чата) -->
+                <div id="reply-preview" class="hidden">
+                    <div class="reply-preview-content">
+                        <div class="reply-preview-author"></div>
+                        <div class="reply-preview-text"></div>
+                    </div>
+                    <button id="reply-cancel-btn" aria-label="Отмена">✕</button>
+                </div>
+
                 <div class="flex border-t border-gray-700 p-2 gap-2 shrink-0">
                     <input type="text" id="textInput" placeholder="Сообщение..."
                            autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false"
@@ -296,6 +393,11 @@
             </div>
 
         </div>
+    </div>
+
+    <!-- Контекстное меню (fixed, может быть в любом месте) -->
+    <div id="msg-context-menu" class="hidden">
+        <button id="msg-reply-btn">Ответить</button>
     </div>
 
     <script src="https://vk.ru/js/api/videoplayer.js"></script>
