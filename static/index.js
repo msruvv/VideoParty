@@ -2,14 +2,20 @@ import { VKAdapter } from './player/VKAdapter.js';
 import { YouTubeAdapter } from './player/YouTubeAdapter.js';
 import { RutubeAdapter } from './player/RutubeAdapter.js';
 
-// 1. Данные из HTML
+// ============================================================
+// 1. ДАННЫЕ ИЗ HTML
+// ============================================================
 const roomData = document.getElementById("room-data");
 const roomId = roomData.getAttribute("data-room-id");
 const username = roomData.getAttribute("data-username");
 const userId = roomData.getAttribute("data-user-id");
 const initialVideoId = roomData.getAttribute("data-initial-video-id");
 let platform = roomData.getAttribute("data-platform") || 'youtube';
+let myRole = roomData.getAttribute("data-role") || 'member';
 
+// ============================================================
+// 2. СОСТОЯНИЕ
+// ============================================================
 let player = null;
 let ws = null;
 let isRemoteAction = false;
@@ -20,16 +26,14 @@ let pendingSyncState = null;
 let isSynced = false;
 let isLocalAdPlaying = false;
 let wasHidden = false;
-
-document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-        wasHidden = true;
-    }
-});
+let replyTarget = null; // {id, user, text}
 
 const SEEK_CHECK_MS = 500;
 const SEEK_THRESHOLD = 1.5;
 
+// ============================================================
+// 3. АДАПТЕРЫ
+// ============================================================
 function createPlayerAdapter(platformName, containerId) {
     console.log('Создаем адаптер:', platformName);
     if (platformName === 'vk') return new VKAdapter(containerId);
@@ -59,14 +63,15 @@ function recreatePlayer(newPlatform, videoId, time, playing) {
     });
 }
 
-// 3. Инициализация
+// ============================================================
+// 4. ИНИЦИАЛИЗАЦИЯ ПЛЕЕРА
+// ============================================================
 function initPlayer() {
     player = createPlayerAdapter(platform, 'player-container');
     bindAdHandlers();
 
     let wsConnected = false;
 
-    // Если мы создатель (передали videoId), грузим видео сразу
     if (initialVideoId) {
         console.log("index.js: Вызываем loadVideoById сразу");
         player.loadVideoById(initialVideoId, 0, false);
@@ -75,7 +80,6 @@ function initPlayer() {
     player.onReady(() => {
         console.log("index.js: onReady сработал!");
 
-        // Применяем отложенное состояние, если есть
         if (pendingSyncState) {
             applySyncState(pendingSyncState);
             pendingSyncState = null;
@@ -112,9 +116,20 @@ function initPlayer() {
     });
 }
 
-window.addEventListener('load', initPlayer);
+window.addEventListener('load', () => {
+    applyRoleToUI();
+    initPlayer();
+});
 
-// 4. WebSocket
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+        wasHidden = true;
+    }
+});
+
+// ============================================================
+// 5. WEBSOCKET
+// ============================================================
 function connectWebSocket() {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${protocol}//${location.host}/ws/${roomId}/${userId}?username=${encodeURIComponent(username)}`;
@@ -126,6 +141,13 @@ function connectWebSocket() {
 
     ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
+
+        // ---------- Служебные ----------
+        if (msg.action === 'error') {
+            console.warn('[index] Server error:', msg.message);
+            alert(msg.message || 'Ошибка');
+            return;
+        }
 
         if (msg.action === 'token_expired') {
             console.log('[index] Токен истекает, обновляем');
@@ -151,14 +173,29 @@ function connectWebSocket() {
             return;
         }
 
+        // ---------- Чат ----------
         if (msg.action === 'chat') {
             renderMessage(msg);
             return;
         }
 
+        // ---------- Синхронизация ----------
         if (msg.action === 'sync_state') {
-            document.getElementById('messages').innerHTML = '';
-            (msg.messages || []).forEach(renderMessage);
+            if (msg.my_role) {
+                myRole = msg.my_role;
+                applyRoleToUI();
+            }
+
+            replyTarget = null;
+            replyPreview.classList.add('hidden');
+
+            // Очищаем и перерисовываем чат ТОЛЬКО если сервер прислал историю.
+            // При request_sync (после рекламы, после возврата на вкладку)
+            // сервер шлёт messages: [] — чат не трогаем, иначе он исчезнет.
+            if (msg.messages && msg.messages.length > 0) {
+                document.getElementById('messages').innerHTML = '';
+                msg.messages.forEach(renderMessage);
+            }
 
             if (msg.platform && msg.platform !== platform) {
                 recreatePlayer(msg.platform, msg.videoId, msg.time, msg.playing);
@@ -171,7 +208,6 @@ function connectWebSocket() {
                 return;
             }
 
-            // Если мы нажали Play до синхронизации, мы только что запросили состояние
             if (!isSynced) {
                 applySyncState(msg);
                 isSynced = true;
@@ -185,6 +221,7 @@ function connectWebSocket() {
             return;
         }
 
+        // ---------- Смена видео ----------
         if (msg.action === 'change_video') {
             isRemoteAction = true;
             clearTimeout(remoteActionTimeout);
@@ -200,12 +237,12 @@ function connectWebSocket() {
             return;
         }
 
+        // ---------- Остальные команды плеера ----------
         isRemoteAction = true;
         clearTimeout(remoteActionTimeout);
 
         if (msg.action === 'ad_pause') {
             console.log('[index] Кто-то начал рекламу — пауза');
-            // Если у меня самого реклама — не трогаем, она важнее
             if (!isLocalAdPlaying) {
                 player.pause();
             }
@@ -243,6 +280,9 @@ function connectWebSocket() {
     };
 }
 
+// ============================================================
+// 6. СИНХРОНИЗАЦИЯ / ОТПРАВКА
+// ============================================================
 function finishRemoteAction(delay) {
     remoteActionTimeout = setTimeout(() => {
         isRemoteAction = false;
@@ -255,19 +295,15 @@ function applySyncState(msg) {
     clearTimeout(remoteActionTimeout);
 
     if (msg.videoId) {
-        // 1. Загружаем видео, но НЕ запускаем (false)
         player.loadVideoById(msg.videoId, msg.time || 0, false);
 
-        // 2. Перематываем на нужное время
         if (msg.time !== undefined && msg.time > 0) {
             player.seekTo(msg.time);
         }
 
-        // 3. Если видео должно играть, включаем его С ЗАДЕРЖКОЙ
         if (msg.playing) {
-            // Ждем 500 мс, чтобы плеер успел перемотаться, и только потом запускаем
             setTimeout(() => {
-                if (typeof player.mute === 'function') player.mute(); // Без звука для обхода блокировки
+                if (typeof player.mute === 'function') player.mute();
                 player.play();
             }, 500);
         } else {
@@ -276,7 +312,7 @@ function applySyncState(msg) {
     }
 
     lastTime = msg.time || 0;
-    finishRemoteAction(2500); // Увеличиваем время блокировки, чтобы не было эха
+    finishRemoteAction(2500);
 }
 
 function sendCommand(cmd) {
@@ -306,6 +342,51 @@ function startSeekDetection() {
     }, SEEK_CHECK_MS);
 }
 
+// ============================================================
+// 7. РОЛИ / БЕЙДЖИ
+// ============================================================
+function makeAuthorLabel(name, role) {
+    const el = document.createElement('span');
+    el.className = 'msg-author-name';
+    el.textContent = name || '';
+    if (role === 'host') {
+        const badge = document.createElement('span');
+        badge.className = 'role-badge role-host';
+        badge.textContent = 'хост';
+        el.appendChild(document.createTextNode(' '));
+        el.appendChild(badge);
+    }
+    return el;
+}
+
+function applyRoleToUI() {
+    const h = document.querySelector('#header h1');
+    if (h) {
+        let badge = h.querySelector('.header-role-badge');
+        if (myRole === 'host') {
+            if (!badge) {
+                badge = document.createElement('span');
+                badge.className = 'role-badge role-host header-role-badge ml-2';
+                badge.textContent = 'вы хост';
+                h.appendChild(badge);
+            }
+        } else if (badge) {
+            badge.remove();
+        }
+    }
+
+    const isHost = (myRole === 'host');
+    for (const id of ['deleteRoomBtn', 'changeVideoBtn', 'videoUrlInput']) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        if (isHost) el.classList.remove('hidden');
+        else el.classList.add('hidden');
+    }
+}
+
+// ============================================================
+// 8. РЕНДЕР СООБЩЕНИЙ
+// ============================================================
 function renderMessage(msg) {
     const container = document.getElementById('messages');
     const isSystem = (msg.user === 'Система');
@@ -314,19 +395,38 @@ function renderMessage(msg) {
         ? 'msg-wrapper wrapper-system'
         : 'msg-wrapper ' + (msg.is_self ? 'wrapper-self' : 'wrapper-other');
 
+    if (msg.id !== undefined) wrapper.dataset.msgId = String(msg.id);
+    wrapper.dataset.msgText = msg.text || '';
+    wrapper.dataset.msgUser = msg.user || '';
+
     if (!isSystem && !msg.is_self && msg.user) {
         const userSpan = document.createElement('div');
         userSpan.className = 'msg-author';
-        userSpan.textContent = msg.user;
+        userSpan.appendChild(makeAuthorLabel(msg.user, msg.role));
         wrapper.appendChild(userSpan);
     }
 
     const bubble = document.createElement('div');
     bubble.className = 'msg ' + (isSystem ? 'system' : (msg.is_self ? 'self' : 'other'));
 
-    if (msg.text) {
-        bubble.appendChild(document.createTextNode(msg.text));
+    if (msg.reply_to && !isSystem) {
+        const quote = document.createElement('div');
+        quote.className = 'msg-quote';
+
+        const qAuthor = document.createElement('div');
+        qAuthor.className = 'msg-quote-author';
+        qAuthor.appendChild(makeAuthorLabel(msg.reply_to.user || '', msg.reply_to.role));
+
+        const qText = document.createElement('div');
+        qText.className = 'msg-quote-text';
+        qText.textContent = msg.reply_to.text || '';
+
+        quote.appendChild(qAuthor);
+        quote.appendChild(qText);
+        bubble.appendChild(quote);
     }
+
+    if (msg.text) bubble.appendChild(document.createTextNode(msg.text));
 
     if (msg.time && !isSystem) {
         const timeSpan = document.createElement('span');
@@ -341,14 +441,25 @@ function renderMessage(msg) {
     wrapper.appendChild(bubble);
     container.appendChild(wrapper);
     container.scrollTop = container.scrollHeight;
+
+    attachLongPressHandler(wrapper);
 }
 
+// ============================================================
+// 9. ЧАТ
+// ============================================================
 function sendChat() {
     const textInput = document.getElementById('textInput');
     const text = textInput.value.trim();
     if (!text) return;
-    sendCommand({ action: 'chat', text: text });
+
+    const cmd = { action: 'chat', text };
+    if (replyTarget) cmd.reply_to = parseInt(replyTarget.id, 10);
+
+    sendCommand(cmd);
     textInput.value = '';
+    replyTarget = null;
+    replyPreview.classList.add('hidden');
 }
 
 document.getElementById('sendBtn').onclick = sendChat;
@@ -356,6 +467,9 @@ document.getElementById('textInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') sendChat();
 });
 
+// ============================================================
+// 10. СМЕНА ВИДЕО
+// ============================================================
 document.getElementById('changeVideoBtn').onclick = () => {
     const url = document.getElementById('videoUrlInput').value.trim();
     if (!url) return;
@@ -365,7 +479,9 @@ document.getElementById('changeVideoBtn').onclick = () => {
 
     const vkMatch = url.match(/video(-?\d+)_(\d+)(?:_([a-f0-9]+))?/);
     if (vkMatch) {
-        videoId = vkMatch[3] ? `${vkMatch[1]}_${vkMatch[2]}_${vkMatch[3]}` : `${vkMatch[1]}_${vkMatch[2]}`;
+        videoId = vkMatch[3]
+            ? `${vkMatch[1]}_${vkMatch[2]}_${vkMatch[3]}`
+            : `${vkMatch[1]}_${vkMatch[2]}`;
         newPlatform = 'vk';
     } else {
         const rtMatch = url.match(/([a-f0-9]{32})/);
@@ -386,10 +502,13 @@ document.getElementById('changeVideoBtn').onclick = () => {
         return;
     }
 
-    sendCommand({ action: 'change_video', videoId: videoId, platform: newPlatform });
+    sendCommand({ action: 'change_video', videoId, platform: newPlatform });
     document.getElementById('videoUrlInput').value = '';
 };
 
+// ============================================================
+// 11. УДАЛЕНИЕ КОМНАТЫ
+// ============================================================
 const deleteRoomBtn = document.getElementById('deleteRoomBtn');
 if (deleteRoomBtn) {
     deleteRoomBtn.addEventListener('click', () => {
@@ -399,9 +518,12 @@ if (deleteRoomBtn) {
     });
 }
 
+// ============================================================
+// 12. ОВЕРЛЕЙ РАЗБЛОКИРОВКИ ЗВУКА
+// ============================================================
 const unlockOverlay = document.getElementById('unlockOverlay');
 if (unlockOverlay) {
-    unlockOverlay.addEventListener('click', function() {
+    unlockOverlay.addEventListener('click', function () {
         this.style.display = 'none';
         if (player && typeof player.unmute === 'function') {
             player.unmute();
@@ -413,6 +535,9 @@ if (unlockOverlay) {
     });
 }
 
+// ============================================================
+// 13. ПОДЕЛИТЬСЯ ССЫЛКОЙ
+// ============================================================
 const shareBtn = document.getElementById('shareBtn');
 if (shareBtn) {
     shareBtn.addEventListener('click', () => {
@@ -427,7 +552,9 @@ if (shareBtn) {
     });
 }
 
-// Функция для явного сообщения серверу о выходе
+// ============================================================
+// 14. ЯВНЫЙ ВЫХОД
+// ============================================================
 function notifyServerAboutLeave() {
     notifyServerAboutLeave._leaving = true;
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -436,9 +563,17 @@ function notifyServerAboutLeave() {
     }
 }
 
+window.addEventListener('beforeunload', notifyServerAboutLeave);
+window.addEventListener('pagehide', notifyServerAboutLeave);
+window.addEventListener('beforeunload', () => {
+    if (seekCheckInterval) clearInterval(seekCheckInterval);
+});
+
+// ============================================================
+// 15. РЕКЛАМА (VK / Rutube)
+// ============================================================
 function bindAdHandlers() {
     isLocalAdPlaying = false;
-    // Реклама поддерживается для Rutube и VK
     if (platform !== 'rutube' && platform !== 'vk') return;
     if (typeof player.onAdStart !== 'function') return;
 
@@ -464,21 +599,84 @@ function bindAdHandlers() {
             pendingSyncState = null;
             isSynced = true;
         } else {
-            // Отправляем актуальное время, чтобы все продолжили с правильной позиции
             sendCommand({ action: 'ad_resume', time: currentTime });
-            // И запрашиваем синхронизацию на всякий случай
             sendCommand({ action: 'request_sync' });
             player.play();
         }
     });
 }
 
-// Срабатывает при закрытии вкладки или перезагрузке
-window.addEventListener('beforeunload', notifyServerAboutLeave);
+// ============================================================
+// 16. КОНТЕКСТНОЕ МЕНЮ + ОТВЕТЫ
+// ============================================================
+const ctxMenu = document.getElementById('msg-context-menu');
+const replyPreview = document.getElementById('reply-preview');
+let longPressTimer = null;
+let pressStart = null;
 
-// Срабатывает при нажатии кнопки "Назад" или переходе по ссылке
-window.addEventListener('pagehide', notifyServerAboutLeave);
+function showContextMenu(x, y, wrapper) {
+    const id = wrapper.dataset.msgId;
+    if (!id) return;
+    ctxMenu.dataset.targetId = id;
+    ctxMenu.dataset.targetUser = wrapper.dataset.msgUser || '';
+    ctxMenu.dataset.targetText = wrapper.dataset.msgText || '';
 
-window.addEventListener('beforeunload', () => {
-    if (seekCheckInterval) clearInterval(seekCheckInterval);
+    ctxMenu.classList.remove('hidden');
+
+    const rect = ctxMenu.getBoundingClientRect();
+    const left = Math.min(x, window.innerWidth - rect.width - 8);
+    const top = Math.min(y, window.innerHeight - rect.height - 8);
+    ctxMenu.style.left = Math.max(8, left) + 'px';
+    ctxMenu.style.top = Math.max(8, top) + 'px';
+}
+
+function hideContextMenu() {
+    ctxMenu.classList.add('hidden');
+}
+
+function attachLongPressHandler(wrapper) {
+    wrapper.addEventListener('pointerdown', (e) => {
+        if (wrapper.classList.contains('wrapper-system')) return;
+        if (e.button !== undefined && e.button !== 0) return;
+        pressStart = { x: e.clientX, y: e.clientY };
+        clearTimeout(longPressTimer);
+        longPressTimer = setTimeout(() => {
+            if (navigator.vibrate) navigator.vibrate(30);
+            showContextMenu(pressStart.x, pressStart.y, wrapper);
+            pressStart = null;
+        }, 500);
+    });
+
+    const cancel = () => { clearTimeout(longPressTimer); pressStart = null; };
+    wrapper.addEventListener('pointerup', cancel);
+    wrapper.addEventListener('pointercancel', cancel);
+    wrapper.addEventListener('pointermove', (e) => {
+        if (!pressStart) return;
+        if (Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > 10) cancel();
+    });
+}
+
+document.addEventListener('pointerdown', (e) => {
+    if (!ctxMenu.classList.contains('hidden') && !ctxMenu.contains(e.target)) {
+        hideContextMenu();
+    }
+});
+window.addEventListener('scroll', hideContextMenu, true);
+
+document.getElementById('msg-reply-btn').addEventListener('click', () => {
+    replyTarget = {
+        id: ctxMenu.dataset.targetId,
+        user: ctxMenu.dataset.targetUser,
+        text: ctxMenu.dataset.targetText,
+    };
+    replyPreview.querySelector('.reply-preview-author').textContent = replyTarget.user || '';
+    replyPreview.querySelector('.reply-preview-text').textContent = replyTarget.text || '';
+    replyPreview.classList.remove('hidden');
+    hideContextMenu();
+    document.getElementById('textInput').focus();
+});
+
+document.getElementById('reply-cancel-btn').addEventListener('click', () => {
+    replyTarget = null;
+    replyPreview.classList.add('hidden');
 });
