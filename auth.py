@@ -69,3 +69,20 @@ async def get_current_user(
     if user is None:
         raise HTTPException(status_code=401, detail="Пользователь не найден")
     return user
+
+
+async def get_optional_user(
+        db: AsyncSession = Depends(get_db),
+        access_token: Optional[str] = Cookie(None),
+) -> Optional[models.User]:
+    if not access_token:
+        return None
+    try:
+        payload = jwt.decode(access_token, SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("type") != "access":
+            return None
+        user_id = int(payload["sub"])
+    except Exception:
+        return None
+    result = await db.execute(select(models.User).where(models.User.id == user_id))
+    return result.scalar_one_or_none()
