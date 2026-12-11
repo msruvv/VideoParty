@@ -429,15 +429,12 @@
                 const isChatInputFocused = focused && focused.id === 'textInput';
                 const vvShrunk = vv ? vv.height < window.innerHeight - 140 : false;
 
-                if (isChatInputFocused && vvShrunk) {
+                if (isChatInputFocused) {
                     document.body.classList.add('keyboard-open');
                     keyboardWasOpen = true;
                 } else {
+                    // снимаем только если фокус ушёл из поля
                     document.body.classList.remove('keyboard-open');
-                    if (keyboardWasOpen && !vvShrunk && isChatInputFocused) {
-                        keyboardWasOpen = false;
-                        textInput.blur();
-                    }
                 }
 
                 if (document.body.classList.contains('keyboard-open') && messagesEl) {
@@ -486,6 +483,7 @@
 
         textInput.addEventListener('focus', () => {
             document.body.classList.add('keyboard-open');
+            setTimeout(syncViewport, 400);
             if (messagesEl) {
                 requestAnimationFrame(() => {
                     messagesEl.scrollTop = messagesEl.scrollHeight;
