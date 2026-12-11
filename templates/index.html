@@ -480,11 +480,27 @@
         // ===== ПРИНУДИТЕЛЬНЫЙ BLUR ПРИ ЗАКРЫТИИ КЛАВИАТУРЫ =====
         (function () {
             let initialHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+            let lastFocusTime = 0;
+
+            // Запоминаем момент фокуса на поле — чтобы игнорировать «ложное» закрытие
+            // клавиатуры сразу после открытия (баг Яндекс.Браузера)
+            document.addEventListener('focusin', (e) => {
+                if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+                    lastFocusTime = Date.now();
+                }
+            });
 
             const handleViewportResize = () => {
                 const currentHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
 
                 if (currentHeight >= initialHeight) {
+                    // Если фокус был меньше 500 мс назад — это «ложное» закрытие
+                    // (Яндекс дважды меняет высоту при первом открытии клавиатуры).
+                    // Не снимаем фокус, чтобы клавиатура не закрылась зря.
+                    if (Date.now() - lastFocusTime < 500) {
+                        return;
+                    }
+
                     const activeElement = document.activeElement;
                     if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA')) {
                         activeElement.blur();
