@@ -10,7 +10,9 @@ export class RutubeAdapter extends BasePlayerAdapter {
         this._playing = false;
         this._pending = null;
 
-        // Состояние рекламы
+        this._canPlay = false;
+        this._pendingSeek = null;
+
         this._isAdPlaying = false;
         this._adEndCallback = null;
         this._adStartCallback = null;
@@ -44,6 +46,8 @@ export class RutubeAdapter extends BasePlayerAdapter {
 
         this.videoId = videoId;
         this.isReady = false;
+        this._canPlay = false;
+        this._pendingSeek = null;
         this._pending = { startSeconds, shouldPlay };
         this._currentTime = 0;
         this._playing = false;
@@ -95,6 +99,17 @@ export class RutubeAdapter extends BasePlayerAdapter {
                 this._handleReady();
                 break;
 
+            case 'player:canPlay': {
+                this._canPlay = true;
+                if (this._pendingSeek !== null && this._pendingSeek !== undefined) {
+                    const t = this._pendingSeek;
+                    this._pendingSeek = null;
+                    this._send('player:setCurrentTime', { time: Math.floor(t) });
+                    this._currentTime = t;
+                }
+                break;
+            }
+
             case 'player:currentTime':
                 if (this._isAdPlaying) return;
                 if (msg.data) {
@@ -111,19 +126,16 @@ export class RutubeAdapter extends BasePlayerAdapter {
                 break;
             }
 
-            // ===== РЕКЛАМА =====
             case 'player:adStart': {
-                console.log('[Rutube] 广告开始:', msg.data);
+                console.log('[Rutube] adStart:', msg.data);
                 this._isAdPlaying = true;
-                // Замораживаем локальное время — на время рекламы оно не меняется
                 if (this._adStartCallback) this._adStartCallback(msg.data);
                 break;
             }
 
             case 'player:adEnd': {
-                console.log('[Rutube] 广告结束:', msg.data);
+                console.log('[Rutube] adEnd:', msg.data);
                 this._isAdPlaying = false;
-                // После рекламы надо пересинхронизироваться с сервером
                 if (this._adEndCallback) this._adEndCallback(msg.data);
                 break;
             }
@@ -138,7 +150,6 @@ export class RutubeAdapter extends BasePlayerAdapter {
         if (this.onStateChangeCallback) this.onStateChangeCallback({ data });
     }
 
-    // Колбэки для index.js
     onAdStart(cb) { this._adStartCallback = cb; }
     onAdEnd(cb) { this._adEndCallback = cb; }
 
@@ -148,17 +159,20 @@ export class RutubeAdapter extends BasePlayerAdapter {
     play()    { this._send('player:play', {}); }
     pause()   { this._send('player:pause', {}); }
     seekTo(seconds) {
-        // Не перематываем во время рекламы — иначе плеер «застрянет»
         if (this._isAdPlaying) {
             console.warn('[Rutube] seekTo проигнорирован — идёт реклама');
             return;
         }
+        if (!this._canPlay) {
+            this._pendingSeek = seconds;
+            return;
+        }
         this._send('player:setCurrentTime', { time: Math.floor(seconds) });
+        this._currentTime = seconds;
     }
 
     getCurrentTime() { return this._currentTime; }
     getPlayerState() {
-        // Во время рекламы сообщаем "играет" (1), чтобы index.js не считал это паузой
         if (this._isAdPlaying) return 1;
         return this._playing ? 1 : 2;
     }
