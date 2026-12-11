@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, status, Response, Cookie
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, desc
 from pydantic import BaseModel
 from typing import Optional
 import jwt
+import models
 
 from database import get_db
 from auth import (
@@ -119,3 +120,43 @@ async def read_users_me(current_user: models.User = Depends(get_current_user)):
         "username": current_user.username,
         "created_at": current_user.created_at
     }
+
+
+@router.get("/my_rooms")
+async def my_rooms(
+    current_user: models.User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(models.Room)
+        .join(models.RoomMember, models.RoomMember.room_id == models.Room.id)
+        .where(models.RoomMember.user_id == current_user.id)
+        .order_by(desc(models.Room.updated_at))
+    )
+    rooms = result.scalars().all()
+    return [
+        {
+            "id": r.id,
+            "title": r.title,
+            "platform": r.platform,
+            "video_id": r.video_id,
+            "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+        }
+        for r in rooms
+    ]
+
+@router.post("/logout")
+async def logout(response: Response):
+    response.delete_cookie(
+        "access_token",
+        httponly=True,
+        samesite="lax",
+        secure=True if os.getenv("RENDER") else False,
+    )
+    response.delete_cookie(
+        "refresh_token",
+        httponly=True,
+        samesite="lax",
+        secure=True if os.getenv("RENDER") else False,
+    )
+    return {"message": "Выход выполнен"}
