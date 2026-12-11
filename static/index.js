@@ -588,21 +588,27 @@ function bindAdHandlers() {
     });
 
     player.onAdEnd(() => {
-        console.log(`[index] Реклама закончилась (${platform}) — ad_resume`);
         isLocalAdPlaying = false;
-        const currentTime = player.getCurrentTime();
-        lastTime = currentTime;
         finishRemoteAction(500);
 
         if (pendingSyncState) {
             applySyncState(pendingSyncState);
             pendingSyncState = null;
             isSynced = true;
-        } else {
-            sendCommand({ action: 'ad_resume', time: currentTime });
-            sendCommand({ action: 'request_sync' });
-            player.play();
+            return;
         }
+
+        // Ждём, пока Rutube пришлёт реальное время видео
+        setTimeout(() => {
+            const currentTime = player.getCurrentTime();
+            lastTime = currentTime;
+            if (currentTime > 0) {
+                sendCommand({ action: 'ad_resume', time: currentTime });
+            } else {
+                sendCommand({ action: 'request_sync' });
+            }
+            player.play();
+        }, 1000);
     });
 }
 
@@ -611,8 +617,6 @@ function bindAdHandlers() {
 // ============================================================
 const ctxMenu = document.getElementById('msg-context-menu');
 const replyPreview = document.getElementById('reply-preview');
-let longPressTimer = null;
-let pressStart = null;
 
 function showContextMenu(x, y, wrapper) {
     const id = wrapper.dataset.msgId;
@@ -635,24 +639,11 @@ function hideContextMenu() {
 }
 
 function attachLongPressHandler(wrapper) {
-    wrapper.addEventListener('pointerdown', (e) => {
-        if (wrapper.classList.contains('wrapper-system')) return;
-        if (e.button !== undefined && e.button !== 0) return;
-        pressStart = { x: e.clientX, y: e.clientY };
-        clearTimeout(longPressTimer);
-        longPressTimer = setTimeout(() => {
-            if (navigator.vibrate) navigator.vibrate(30);
-            showContextMenu(pressStart.x, pressStart.y, wrapper);
-            pressStart = null;
-        }, 500);
-    });
+    if (wrapper.classList.contains('wrapper-system')) return;
 
-    const cancel = () => { clearTimeout(longPressTimer); pressStart = null; };
-    wrapper.addEventListener('pointerup', cancel);
-    wrapper.addEventListener('pointercancel', cancel);
-    wrapper.addEventListener('pointermove', (e) => {
-        if (!pressStart) return;
-        if (Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > 10) cancel();
+    wrapper.addEventListener('click', (e) => {
+        if (e.target.closest('button, a')) return;
+        showContextMenu(e.clientX, e.clientY, wrapper);
     });
 }
 
