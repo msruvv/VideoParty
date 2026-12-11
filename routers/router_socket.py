@@ -425,8 +425,9 @@ async def websocket_endpoint(
                 async with async_session_maker() as db:
                     room = await db.get(models.Room, room_id)
                     if room:
-                        if data.get("time") is not None:
-                            room.current_time = data["time"]
+                        incoming_time = data.get("time")
+                        if incoming_time is not None and incoming_time > 0:
+                            room.current_time = incoming_time
                         room.is_playing = True
                         await db.commit()
                         time_val = room.current_time
