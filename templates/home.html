@@ -81,20 +81,34 @@
             </div>
             <button type="submit" class="mt-1 sm:mt-2 w-full bg-green-600 hover:bg-green-700 text-white font-bold py-2 rounded">Войти</button>
         </form>
+
+        <div class="mt-6 border-t border-gray-700 pt-4">
+            <h3 class="text-sm font-semibold text-gray-400 mb-2">Мои комнаты</h3>
+            <div id="my-rooms" class="flex flex-col gap-2 max-h-64 overflow-y-auto">
+                <p class="text-xs text-gray-500">Загрузка...</p>
+            </div>
+        </div>
     </div>
 
-    <!-- СКРИПТЫ (без изменений) -->
+    <!-- СКРИПТЫ -->
     <script>
+        // ============================================================
+        // АВТОРИЗАЦИЯ / UI
+        // ============================================================
         function checkAuth() {
             const username = localStorage.getItem('username');
 
             if (username) {
                 document.getElementById('auth-block').classList.add('hidden');
+                document.getElementById('auth-block').classList.remove('flex');
                 document.getElementById('rooms-block').classList.remove('hidden');
                 document.getElementById('current-username').innerText = username;
 
                 document.getElementById('create-username-input').value = username;
                 document.getElementById('join-username-input').value = username;
+
+                // 👇 ЗАГРУЖАЕМ КОМНАТЫ ПРИ КАЖДОМ ВХОДЕ В ЗАЛОГИНЕННОЕ СОСТОЯНИЕ
+                loadMyRooms();
             } else {
                 document.getElementById('auth-block').classList.remove('hidden');
                 document.getElementById('auth-block').classList.add('flex');
@@ -169,11 +183,84 @@
             }
         }
 
-        function logout() {
-            localStorage.removeItem('access_token');
+        async function logout() {
+            try {
+                await fetch('/auth/logout', {
+                    method: 'POST',
+                    credentials: 'include'
+                });
+            } catch (e) {
+                console.warn('Logout request failed:', e);
+            }
             localStorage.removeItem('username');
             localStorage.removeItem('user_id');
+
+            // сбрасываем список комнат
+            const container = document.getElementById('my-rooms');
+            if (container) {
+                container.innerHTML = '<p class="text-xs text-gray-500">Загрузка...</p>';
+            }
+
             checkAuth();
+        }
+
+        // ============================================================
+        // МОИ КОМНАТЫ
+        // ============================================================
+        async function loadMyRooms() {
+            const container = document.getElementById('my-rooms');
+            if (!container) return;
+
+            // показываем «загрузку» перед запросом
+            container.innerHTML = '<p class="text-xs text-gray-500">Загрузка...</p>';
+
+            try {
+                const res = await fetch('/auth/my_rooms', { credentials: 'include' });
+
+                if (res.status === 401) {
+                    // токен протух / не залогинен — показываем сообщение
+                    container.innerHTML = '<p class="text-xs text-gray-500">Сессия истекла. Войдите заново.</p>';
+                    return;
+                }
+
+                if (!res.ok) {
+                    container.innerHTML = '<p class="text-xs text-gray-500">Не удалось загрузить комнаты</p>';
+                    return;
+                }
+
+                const rooms = await res.json();
+
+                if (!rooms.length) {
+                    container.innerHTML = '<p class="text-xs text-gray-500">Вы пока не состоите ни в одной комнате</p>';
+                    return;
+                }
+
+                container.innerHTML = rooms.map(r => {
+                    const title = r.title || r.id;
+                    const platformBadge = r.platform
+                        ? `<span class="text-[10px] uppercase text-gray-500 ml-2" style="margin-left:8px">${escapeHtml(r.platform)}</span>`
+                        : '';
+                    const hostBadge = r.is_host
+                        ? `<span style="display:inline-block;margin-left:6px;font-size:10px;font-weight:700;text-transform:uppercase;padding:1px 6px;border-radius:999px;background:#f59e0b;color:#111827;line-height:1.4;">хост</span>`
+                        : '';
+
+                    return `
+                        <a href="/room/${encodeURIComponent(r.id)}"
+                           class="block bg-gray-700 hover:bg-gray-600 rounded p-2 text-sm transition-colors">
+                            <div class="font-semibold truncate">${escapeHtml(title)}${ hostBadge}${platformBadge}</div>
+                            <div class="text-xs text-gray-400 truncate">ID: ${escapeHtml(r.id)}</div>
+                        </a>`;
+                }).join('');
+            } catch (e) {
+                console.error('loadMyRooms error:', e);
+                container.innerHTML = '<p class="text-xs text-gray-500">Ошибка загрузки</p>';
+            }
+        }
+
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, c => ({
+                '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+            }[c]));
         }
 
         window.onload = checkAuth;
