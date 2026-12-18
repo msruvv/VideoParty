@@ -1,0 +1,313 @@
+/* static/css/room.css */
+/* Стили страницы комнаты */
+
+/* --- Базовые стили --- */
+html {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: #111827;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+
+body {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: var(--vv-offset-top, 0);
+    height: var(--app-height, 100dvh);
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: #111827;
+}
+
+.app-root {
+    height: 100%;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+/* --- Сообщения --- */
+.msg-wrapper {
+    margin: 8px 0;
+    max-width: 85%;
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 8px;
+    -webkit-touch-callout: none;
+    user-select: none;
+}
+.wrapper-other { align-self: flex-start; }
+.wrapper-self {
+    align-self: flex-end;
+    grid-template-columns: minmax(0, 1fr) 32px;
+}
+.msg-wrapper .msg { user-select: text; }
+
+.msg-wrapper::before {
+    content: attr(data-initial);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    text-transform: uppercase;
+    color: #fff;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: #4b5563;
+    flex-shrink: 0;
+    grid-row: 1 / 3;
+    align-self: end;
+}
+.wrapper-other::before { grid-column: 1; }
+.wrapper-self::before  { grid-column: 2; }
+
+.msg-author {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 12px;
+    color: #9ca3af;
+    margin-bottom: 3px;
+    margin-left: 4px;
+    font-weight: bold;
+}
+.wrapper-self .msg-author {
+    grid-column: 1;
+    justify-self: end;
+    margin-left: 0;
+    margin-right: 4px;
+}
+
+.msg {
+    grid-column: 2;
+    grid-row: 2;
+    padding: 8px 12px;
+    margin: 4px 0;
+    border-radius: 8px;
+    max-width: 100%;
+    word-wrap: break-word;
+    font-size: 14px;
+    position: relative;
+    display: inline-block;
+}
+.wrapper-self .msg {
+    grid-column: 1;
+    justify-self: end;
+}
+
+.msg.self { background: #007bff; color: white; border-bottom-right-radius: 2px; }
+.msg.other { background: #e9ecef; color: black; border-bottom-left-radius: 2px; }
+
+.msg .time {
+    font-size: 10px;
+    color: #888;
+    float: right;
+    margin-top: 8px;
+    margin-left: 12px;
+    line-height: 1;
+}
+.msg.self .time { color: #d1e7ff; }
+
+/* --- Системные сообщения --- */
+.wrapper-system {
+    align-self: center;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    margin: 8px 0;
+}
+.msg.system {
+    background: #e2e8f0;
+    color: #64748b;
+    font-size: 12px;
+    font-style: italic;
+    border-radius: 12px;
+    padding: 4px 12px;
+    white-space: nowrap;
+    display: inline-block;
+    max-width: none;
+    margin: 0;
+}
+.msg.system .time { display: none; }
+
+/* Системное сообщение */
+.msg-wrapper:has(> .msg.system),
+.msg-wrapper.system,
+.msg-wrapper.wrapper-system {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    max-width: 100%;
+    align-self: center;
+    grid-template-columns: none;
+    grid-template-rows: none;
+    column-gap: 0;
+}
+.msg-wrapper:has(> .msg.system)::before,
+.msg-wrapper.system::before,
+.msg-wrapper.wrapper-system::before { display: none; }
+
+.msg-wrapper:has(> .msg.system) .msg-author,
+.msg-wrapper.system .msg-author,
+.msg-wrapper.wrapper-system .msg-author { display: none; }
+
+.msg-wrapper:has(> .msg.system) .msg,
+.msg-wrapper.system .msg,
+.msg-wrapper.wrapper-system .msg {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+}
+
+#textInput, #videoUrlInput { font-size: 16px; }
+
+@media (max-width: 640px) {
+    #sendBtn, #changeVideoBtn, #shareBtn { min-width: 44px; min-height: 44px; }
+}
+
+/* --- Меню (вне #header, fixed) --- */
+#mobile-menu {
+    display: none;
+    position: fixed;
+    right: 12px;
+    top: 56px;
+    width: 16rem;
+    z-index: 50;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    background: #1f2937;
+    border: 1px solid #374151;
+    border-radius: 8px;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+}
+#mobile-menu.open { display: flex; }
+
+@media (max-width: 1023px) {
+    #mobile-menu {
+        top: calc(env(safe-area-inset-top) + 56px);
+    }
+}
+
+/* --- Мобильная раскладка --- */
+@media (max-width: 1023px) {
+    .main-container { gap: 0; }
+
+    #video-column {
+        flex: 0 1 auto;
+        min-height: 0;
+    }
+
+    #video-wrapper {
+        flex: 0 1 auto;
+        min-height: 0;
+    }
+
+    #chat-container {
+        flex: 1 1 0;
+        min-height: 0;
+    }
+
+    body.keyboard-open #header { display: none; }
+
+    body.keyboard-open #video-wrapper {
+        max-height: calc(var(--app-height, 100dvh) * 0.38);
+    }
+
+    body.keyboard-open #status { display: none; }
+}
+
+/* --- Цитата (ответ на сообщение) --- */
+.msg-quote {
+    border-left: 3px solid rgba(255,255,255,0.5);
+    padding-left: 6px;
+    margin-bottom: 4px;
+    opacity: 0.85;
+    font-size: 12px;
+    max-width: 100%;
+    overflow: hidden;
+}
+.msg.other .msg-quote { border-left-color: #007bff; }
+.msg-quote-author { font-weight: bold; }
+.msg-quote-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* --- Контекстное меню --- */
+#msg-context-menu {
+    position: fixed;
+    z-index: 100;
+    background: #1f2937;
+    border: 1px solid #374151;
+    border-radius: 8px;
+    box-shadow: 0 10px 25px rgba(0,0,0,.5);
+    padding: 4px;
+}
+#msg-context-menu.hidden { display: none; }
+#msg-context-menu button {
+    background: transparent;
+    color: #fff;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 14px;
+    min-width: 120px;
+    text-align: left;
+}
+#msg-context-menu button:hover { background: #374151; }
+
+/* --- Плашка ответа --- */
+#reply-preview {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    background: #1f2937;
+    border-top: 1px solid #374151;
+    font-size: 12px;
+    color: #cbd5e1;
+    flex-shrink: 0;
+}
+#reply-preview.hidden { display: none; }
+.reply-preview-content { flex: 1; min-width: 0; }
+.reply-preview-author { font-weight: bold; color: #60a5fa; }
+.reply-preview-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#reply-cancel-btn {
+    background: transparent;
+    color: #9ca3af;
+    font-size: 16px;
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+#reply-cancel-btn:hover { background: #374151; color: #fff; }
+
+/* --- Бейджи ролей --- */
+.msg-author-name { display: inline-flex; align-items: center; gap: 4px; }
+.role-badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    padding: 1px 6px;
+    border-radius: 999px;
+    line-height: 1.4;
+}
+.role-badge.role-host { background: #f59e0b; color: #111827; }

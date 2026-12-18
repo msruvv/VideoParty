@@ -1,0 +1,116 @@
+/* static/css/home.css */
+/* Стили главной страницы */
+
+/* --- Базовые стили --- */
+html, body {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+
+/* Отступы под вырезы экрана */
+body {
+    padding-top: max(0.75rem, env(safe-area-inset-top));
+    padding-right: max(0.75rem, env(safe-area-inset-right));
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    padding-left: max(0.75rem, env(safe-area-inset-left));
+}
+
+input, select { font-size: 16px; }
+
+@media (max-width: 640px) {
+    button { min-height: 44px; }
+}
+
+/* --- Обёртка заголовка + блок комнат (общие размеры) --- */
+#header-row,
+#rooms-block {
+    width: 40vw;
+    min-width: 450px;
+    position: relative;
+}
+#header-row {
+    z-index: 10;
+    padding-top: 2px;
+    padding-bottom: 20px;
+}
+#header-row h1 { margin: 0; }
+#rooms-block {
+    overflow: visible;
+    border-bottom-right-radius: 1.5rem;
+    z-index: 1;
+}
+
+@media (max-width: 640px) {
+    #header-row,
+    #rooms-block {
+        width: 92vw !important;
+        min-width: 0;
+    }
+}
+
+/* --- Центрирующая обёртка --- */
+#center-wrapper {
+    margin-top: auto;
+    margin-bottom: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+}
+
+/* --- Скроллбар списка комнат --- */
+#my-rooms {
+    max-height: 40vh;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #4b5563 #1f2937;
+}
+#my-rooms::-webkit-scrollbar { width: 8px; }
+#my-rooms::-webkit-scrollbar-track { background: #1f2937; border-radius: 4px; }
+#my-rooms::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 4px; }
+#my-rooms::-webkit-scrollbar-thumb:hover { background: #6b7280; }
+
+@media (max-width: 640px) {
+    #my-rooms { max-height: 50vh; }
+}
+
+/* --- Меню профиля --- */
+#profileMenuName {
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #fff;
+    border-bottom: 1px solid #374151;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#profileMenu button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 0.5rem 1rem;
+    font-size: 0.875rem;
+    background: transparent;
+    color: #d1d5db;
+    transition: background .15s ease;
+}
+#profileMenu button:hover { background: #374151; }
+#profileMenu #logoutMenuItem { color: #f87171; }
+
+/* --- Модалка --- */
+#modal {
+    animation: modalFade .15s ease-out;
+}
+@keyframes modalFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+#modal::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, .7);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}

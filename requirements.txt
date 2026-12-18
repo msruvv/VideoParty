@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]
+asyncpg
+jinja2
+python-multipart
+pydantic
+pwdlib
+PyJWT
+pwdlib[argon2]
+starlette<1.0.0
+pydantic-settings>=2.0.0
