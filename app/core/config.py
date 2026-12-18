@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: List[str] = [
         "http://127.0.0.1:8055",
         "http://localhost:8055",
-        "https://yourvideoparty.onrender.com",
+        "https://videoparty-23pw.onrender.com",
     ]
 
     class Config:
